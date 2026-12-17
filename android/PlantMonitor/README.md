@@ -1,0 +1,51 @@
+# Plant Monitor – offline Android app for the Spresense
+
+The same dashboard as the web version (cards, history chart, mic meters, CSV export, and the
+on-board insect recognition: one name when the board is sure, or a 「…かもしれません」 list when not),
+packed inside an Android app. Bluetooth is handled natively, so it needs no website
+and no internet once it's installed.
+
+- Board: `SPR-PERIPHERAL`, service `0x3802`, notify characteristic `0x4A02`
+- Phones: Android 7.0 and newer
+- Exports: `Downloads/PlantMonitor/` (Android 10+)
+
+## Build and install (first time)
+
+1. **Open:** Android Studio → **File › Open** → pick this `PlantMonitor` folder → **Trust project**.
+   The first sync downloads Gradle and the Android build tools, so the **PC** needs internet once.
+   If Android Studio offers to upgrade the Android Gradle Plugin, you can skip it.
+2. **Phone:** Settings › About phone → tap **Build number** 7 times → back in Settings,
+   open **Developer options** → turn on **USB debugging**. Plug the phone into the PC and
+   allow the debugging prompt.
+3. **Run:** pick your phone in the device list at the top and press the green **Run ▶** button.
+   The app installs and opens as "Plant Monitor".
+4. **Connect:** close nRF Connect, tap **Connect device**, allow **Nearby devices**
+   (Android 12+) or **Location** (Android 11 and older; Location must also be switched on).
+
+## If something goes wrong
+
+- **Build errors:** copy the red text from the **Build** window.
+- **App errors:** in Android Studio open **Logcat** and filter for `PlantBle` or `PlantMonitor`.
+- **Page errors:** with the phone plugged in, open `chrome://inspect` in Chrome on the PC
+  and click **inspect** under Plant Monitor (works in debug builds).
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `app/src/main/assets/` | The dashboard (same files as the web version); `insect.js` = insect panel |
+| `app/src/main/java/.../MainActivity.java` | WebView, permissions, the bridge between the page and Bluetooth |
+| `app/src/main/java/.../BleManager.java` | Scan, connect, notifications, retries |
+| `app/src/main/java/.../CsvSaver.java` | Saves exported CSV files |
+
+`app.js` works in both places: inside the app it uses the native bridge
+(`window.AndroidBle`), and in Chrome it uses Web Bluetooth. Edit it once and copy it
+to both the app's `assets` folder and the GitHub Pages repo.
+
+## Version 1.2 (insect recognition)
+
+- New insect panel: shows the board's result (e.g. 「カメムシ · 97%」) or, when the board is unsure,
+  the likely insects (「カメムシ・コガネムシ・カナブン かもしれません」).
+- Understands every sound code of the new firmware (incl. カメムシ, テントウムシ, マルハナバチ and the
+  greenhouse pests) and still works with older firmware that sends no `maybe=` line.
+- Only the files in `assets/` changed; the Java (Bluetooth) code is the same as version 1.1.
