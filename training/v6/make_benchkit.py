@@ -4,9 +4,9 @@ Every file is checked through the board's own C++ classifier (ctest/ti) with a s
 import numpy as np, subprocess, glob, os, sys, wave, zipfile, io, csv, json
 from scipy.signal import butter, sosfilt, resample_poly
 sys.path.insert(0, '/home/claude/edgeai/train')
-C = json.load(open('/home/claude/edgeai/v6/items9.json')); CLS = C['CLS']; FO = C['FIRST_OTHER']
-OUT = '/home/claude/benchkit'; os.makedirs(OUT, exist_ok=True)
-TI = '/home/claude/edgeai/ctest/ti'
+C = json.load(open('/home/claude/edgeai/v6/items10.json')); CLS = C['CLS']; FO = C['FIRST_OTHER']
+OUT = '/home/claude/benchkit14'; os.makedirs(OUT, exist_ok=True)
+TI = '/home/claude/edgeai/ctest/ti14'
 rng = np.random.default_rng(5)
 FS = 48000
 
@@ -85,17 +85,27 @@ for i, (c, p, ja, en) in enumerate([('KU', 'セミ/クマゼミ/クマゼミ１'
                                     ('HI', 'セミ/ヒグラシ/ヒグラシ１', 'ヒグラシ', 'Higurashi'), ('TK', 'セミ/ツクツクボウシ/ツクツクボウシ２', 'ツクツクボウシ', 'Tsukutsuku'),
                                     ('AB', 'セミ/アブラゼミ/アブラゼミ１', 'アブラゼミ', 'Abura-zemi'), ('KG', 'コガネムシ/コガネムシ２', 'コガネムシ', 'Koganemushi')]):
     add(f'{4+i:02d}_{ja}', fit(load(mr + p + '.mp3'), 12), 'one', K(c), ja, en)
-FSD = '/home/claude/edgeai/mosq/fs/'
-add('10_カ', fit(load(FSD + 'mosquito/462440__hectorsoto19__mosquito_01.wav'), 12), 'one', K('MO'), 'カ', 'Mosquito')
-add('10b_ハエ', fit(load(FSD + 'house fly/352057__kinoton__single-house-fly.wav'), 12), 'one', K('FL'), 'ハエ', 'Fly')
+BT = '/home/claude/edgeai/batta/'
+def segs(f, lab):
+    S = json.load(open(BT + 'segments.json')); out = []
+    for q in S:
+        if q['file'] == f and q['label'] == lab:
+            a = load_seg(BT + f, q['start_s'], q['end_s']); out += [norm(a), np.zeros(int(FS * 0.6))]
+    return np.concatenate(out)
+def load_seg(p, a, b):
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(a), '-t', str(b - a), '-i', p, '-ac', '1', '-ar', str(FS), '-f', 'f32le', '-'], capture_output=True).stdout
+    return np.frombuffer(raw, np.float32).copy()
+add('10_トノサマバッタ', fit(segs('locusta_reference.wav', 'locusta_song'), 12), 'one', K('TO'), 'トノサマバッタ', 'Locust')
+sh = np.concatenate([segs('acrida_videos1.wav', 'acrida_flight'), segs('acrida_videos3.wav', 'acrida_flight')])
+add('10b_ショウリョウバッタ', fit(sh, 12), 'one', K('SH'), 'ショウリョウバッタ', 'Shoryo-batta')
 # 2) talking: alone, and over insects (voices never used in training)
 sp = speech()
 add('11_人の声だけ', fit(sp, 12), 'talk', None, '人の声（虫は出ない）', 'Talking (no insect)')
 for i, (src, c, ja) in enumerate([(pb + 'KO_02.wav', 'KO', 'コオロギ'), (mr + 'セミ/ミンミンゼミ/ミンミンゼミ２.mp3', 'MI', 'ミンミンゼミ')]):
     ins = norm(fit(load(src), 12)); t = fit(sp[FS * 13 * (i + 1):], 12); t = t / rms(t) * rms(ins)
     add(f'{12+i:02d}_{ja}+人の声', ins + t, 'one', K(c), f'{ja}（または {ja} を含む かも）', f'{c} while people talk')
-mo = norm(fit(load(FSD + 'mosquito/462440__hectorsoto19__mosquito_01.wav'), 12)); t = fit(sp[FS * 60:], 12)
-add('13b_カ+人の声', mo + t / rms(t) * rms(mo), 'one', K('MO'), 'カ（または カ を含む かも）', 'Mosquito while people talk')
+to = norm(fit(segs('locusta_reference.wav', 'locusta_song'), 12)); t = fit(sp[FS * 60:], 12)
+add('13b_トノサマバッタ+人の声', to + t / rms(t) * rms(to) * 0.7, 'one', K('TO'), 'トノサマバッタ（または かも）', 'Locust while people talk')
 # 3) two insects at once -> 'maybe' list expected
 a = norm(fit(load(mr + 'カナブン/カナブン２.mp3'), 12)); b = norm(fit(load(mr + 'コガネムシ/コガネムシ２.mp3'), 12))
 add('14_カナブン+コガネムシ', a + b, 'maybe', [K('KN'), K('KG')], 'カナブン・コガネムシ かも（どちらか一つの名前でもOK）', 'Kanabun / Koganemushi? (or one of them)')

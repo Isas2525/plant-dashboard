@@ -1,5 +1,5 @@
 // InsectAI.h - on-device sound classifier: 14 insects (cricket, tree cricket, bee/hornet, fly, grasshopper, cicada,
-// 6 Japanese cicada species, kanabun, koganemushi, mosquito) + 5 other sounds (bird, frog, talking, machine, rain/wind) + background.
+// 6 Japanese cicada species, kanabun, koganemushi) + 5 other sounds (bird, frog, talking, machine, rain/wind) + background.
 // Pipeline (must match edgeai/train/feat.py exactly):
 //   48 kHz 4-ch int16 -> mono (mean of 4 mics) -> 63-tap FIR, keep every 3rd sample (16 kHz)
 //   -> every 320 samples (20 ms): 512-pt Hann FFT -> 40 mel bands (250-8000 Hz) -> ln
@@ -43,19 +43,19 @@
 #define IM_MAYBE_CUM 0.85f                      // stop listing once the names cover 85 % of the insect share
 #define IM_MAYBE_MAX 3
 
-// Classes 1-15 are insects (7-12 = Japanese cicada species, 13-14 = beetles, 15 = mosquito); 16-20 are other
-// sounds the model knows so it doesn't mistake them for insects.
+// Classes 1-16 are insects (7-12 = Japanese cicada species, 13-14 = beetles, 15 = トノサマバッタ,
+// 16 = ショウリョウバッタ); 17-21 are other sounds the model knows so it doesn't mistake them for insects.
 static const char* insectNames[IM_NCLASS] = {"Background", "Cricket", "Tree cricket", "Bee/Hornet", "Fly", "Grasshopper",
                                              "Cicada", "Abura-zemi", "Kuma-zemi", "Tsukutsuku", "Niinii-zemi", "Higurashi",
-                                             "Minmin-zemi", "Kanabun", "Koganemushi", "Mosquito",
+                                             "Minmin-zemi", "Kanabun", "Koganemushi", "Locust", "Shoryo-batta",
                                              "Bird", "Frog", "Talking", "Machine", "Rain/Wind"};
-static const char* insectNamesJa[IM_NCLASS] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "ハエ", "キリギリス",
+static const char* insectNamesJa[IM_NCLASS] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "ハエ・羽虫", "キリギリス",
                                                "セミ", "アブラゼミ", "クマゼミ", "ツクツクボウシ", "ニイニイゼミ", "ヒグラシ",
-                                               "ミンミンゼミ", "カナブン", "コガネムシ", "カ",
+                                               "ミンミンゼミ", "カナブン", "コガネムシ", "トノサマバッタ", "ショウリョウバッタ",
                                                "鳥", "カエル", "人の声", "機械音", "雨・風"};
 static const char* insectCodes[IM_NCLASS] = {"BG", "KO", "AO", "HA", "FL", "KT", "SE", "AB", "KU", "TK", "NI", "HI", "MI",
-                                             "KN", "KG", "MO", "BI", "FR", "HV", "MA", "RW"};
-#define IM_FIRST_OTHER 16                       // labels >= this are not insects
+                                             "KN", "KG", "TO", "SH", "BI", "FR", "HV", "MA", "RW"};
+#define IM_FIRST_OTHER 17                       // labels >= this are not insects
 static inline bool insectIsInsect(int k) { return k > 0 && k < IM_FIRST_OTHER; }
 static uint8_t insectMaybe[IM_MAYBE_MAX];      // "maybe" list (insect labels, likeliest first)
 static uint8_t insectMaybeN = 0;              // 0 = no list (insectLabel is then the answer)
@@ -105,7 +105,10 @@ static bool imInferDue = false;
 static uint8_t imHold = 0;                       // results since the shown insect was last clearly heard
 static void insectAllowCnn(uint8_t n) { imCnnBudget = n; }
 
-static void insectReset() {
+#include "BuzzAI.h"
+// recalibrate=false keeps the quiet-room level from boot (an automatic mic restart may happen while an insect plays)
+static void insectReset(bool recalibrate = true) {
+  if (recalibrate) buzzResetGate(); else { buzzLabel = buzzPrevious = 0; buzzAgree = 0; }
   memset(imX, 0, sizeof(imX)); imPhase = 0;
   memset(imWave, 0, sizeof(imWave)); imWavePos = 0; imWaveCount = 0; imSinceFrame = 0;
   imMelHead = 0; imMelCount = 0; imSinceInfer = 0; imProbHead = 0; imProbCount = 0; imInferDue = false; imHold = 0;
@@ -384,6 +387,7 @@ static void imClassify() {
   if (n) { insectMaybeN = n; imMaybeHold = 0; insectConf = ins; }
   else if (!shown && insectMaybeN && ins >= IM_HOLD_MIN && imMaybeHold < IM_HOLD_CHECKS) { ++imMaybeHold; insectConf = ins; }
   else insectMaybeN = 0;
+  buzzUpdate();
   ++insectRuns;
 #ifdef ARDUINO
   insectLastUs = micros() - t0;
@@ -442,3 +446,4 @@ static void insectPush(const int16_t* pcm, uint32_t frames, uint8_t channels) {
 }
 
 #pragma GCC pop_options
+

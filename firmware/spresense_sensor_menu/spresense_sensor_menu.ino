@@ -39,15 +39,14 @@
 
   Sound / insect detection (InsectAI.h + InsectModel.h tabs): once Bluetooth
   has started, the four mics stay on and an on-board neural network listens
-  all the time. It knows 15 insects - crickets (コオロギ), tree crickets
-  (アオマツムシ), bees/hornets (ハチ), flies (ハエ), grasshoppers/katydids
+  all the time. It knows 14 insects - crickets (コオロギ), tree crickets
+  (アオマツムシ), bees/hornets (ハチ), flies (ハエ・羽虫), grasshoppers/katydids
   (キリギリス), cicadas (セミ) incl. アブラゼミ, クマゼミ, ツクツクボウシ,
-  ニイニイゼミ, ヒグラシ, ミンミンゼミ, the beetles カナブン, コガネムシ, and mosquitoes (カ)
-  - and 5 other sounds - birds, frogs, talking,
+  ニイニイゼミ, ヒグラシ, ミンミンゼミ, and the beetles カナブン, コガネムシ - and 5 other sounds - birds, frogs, talking,
   machines, rain/wind - so those are named instead of being mistaken for an
   insect. The result is shown on the home screen's bottom bar and the SOUND
   screen, sent to the phone (insect= / insect_pct= lines) and written to
-  sounds3.csv on the SD card when it changes and every 10 s while an insect
+  sounds.csv on the SD card when it changes and every 10 s while an insect
   is heard. No extra library is needed. If the screen shows
   "マイク: メモリ不足" (not enough memory), set Tools > Memory to 1024 KB.
 
@@ -964,6 +963,7 @@ void drawStatusRow(bool force);
 void drawHomeInsect(bool force);
 
 void drawHome() {
+  tft.beginPage();
   tft.fillScreen(COL_BG);
   tft.setFont(NULL);
   if (uiLang == LANG_JA) {
@@ -991,6 +991,7 @@ void drawHome() {
   drawGlobe();
   drawClock(true);
   drawHudRules();
+  tft.endPage();
 }
 
 // ---------------------------------------------------------------------------
@@ -1077,6 +1078,7 @@ void drawDetailValue(bool force) {
 }
 
 void drawDetail() {
+  tft.beginPage();
   tft.fillScreen(COL_BG);
   tft.setFont(NULL);
   uint16_t accent = SENSOR_COLORS[detailSensor];
@@ -1094,6 +1096,7 @@ void drawDetail() {
   drawGlobe();
   drawClock(true);
   drawHudRules();
+  tft.endPage();
 }
 
 void showHome() {
@@ -1960,6 +1963,7 @@ void setup() {
 
   Serial.println("TFT: begin");
   tft.begin(TFT_SPI_HZ);
+  Serial.println(tft.enablePageBuffer() ? "TFT: buffered page transitions enabled (75 KB)" : "TFT: page buffer unavailable; direct drawing");
   tft.idle = serviceSound;   // keep draining audio during long screen redraws
   // SDO/MISO is not connected (it would block the touch controller), so the
   // display cannot be read back. If the screen stays white, check the wiring.

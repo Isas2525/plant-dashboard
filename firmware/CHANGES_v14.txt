@@ -1,0 +1,6 @@
+v14 changes (from v13)
+- Added トノサマバッタ (Locust) and ショウリョウバッタ (Shoryo-batta) to the main 22-sound model; talking-robust training kept.
+- Fix: an automatic mic restart no longer re-learns the quiet level while an insect is playing (keeps the boot calibration).
+- Fix: the experimental Mosquito?/Housefly? label is only shown when the main model hears plain background (no maybe-list); it showed Mosquito? for 12 s on a non-insect recording (OT010) before.
+- SD log now sounds4.csv (22 sound columns), so old files are not mixed.
+- Japanese font regenerated for the new names. Same Bluetooth protocol; the Android app shows the codes TO / SH.

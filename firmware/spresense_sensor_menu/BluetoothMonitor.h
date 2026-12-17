@@ -18,10 +18,10 @@ static uint32_t telemetrySequence = 0;
 #define BT_RETRY_MS     5000UL
 static uint8_t telemetryAttempts = 0;
 static uint32_t telemetryRetryAt = 0;
-// One snapshot = 19 short lines. "audio=" must stay last: the dashboard treats
+// One snapshot = 20 short lines. "audio=" must stay last: the dashboard treats
 // it as the end of a reading. Lines 11-14 are the board status (added for the
 // dashboard's status panel); older dashboards simply ignore them.
-#define TELEMETRY_ROWS 19
+#define TELEMETRY_ROWS 20
 static char telemetryLines[TELEMETRY_ROWS][21];
 
 static void telemetryDisconnected(uint16_t) {
@@ -124,7 +124,8 @@ static void snapshotBluetooth() {
   else m += snprintf(telemetryLines[17] + m, 21 - m, "-");
   snprintf(telemetryLines[17] + m, 21 - m, "\n");
   // "audio" must stay last: the dashboard treats it as the end of a snapshot.
-  snprintf(telemetryLines[18], 21, "audio=%s\n",
+  snprintf(telemetryLines[18], 21, "buzz=%s\n", !live ? "off" : buzzLabel==1 ? "MQ" : buzzLabel==2 ? "HF" : "none");
+  snprintf(telemetryLines[19], 21, "audio=%s\n",
            soundFault ? "fault" : soundRecording ? "recording" : live ? "listening" : "off");
 }
 

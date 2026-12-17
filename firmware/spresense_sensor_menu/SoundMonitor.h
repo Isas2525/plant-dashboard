@@ -1,6 +1,8 @@
 #pragma once
 #include <Audio.h>
 #include "InsectAI.h"
+// Set to 1 to test four microphones with classifier processing paused.
+#define SOUND_DIAGNOSTIC_ONLY 0
 #if defined(ARDUINO_ARCH_SPRESENSE)
 #include <malloc.h>
 #endif
@@ -63,6 +65,10 @@ static void soundAttention(const ErrorAttentionParam* event) {
 static bool soundCheck(err_t code, const char* action) {
   if (code == AUDIOLIB_ECODE_OK) return true;
   soundStatus = String(action) + " error " + String((int)code);
+  if (code == AUDIOLIB_ECODE_SHARED_MEMORY_ERROR) {
+    Serial.println("SOUND: audio memory initialization failed. Capture the mpshm messages above; code 1 alone does not identify the cause.");
+    soundStatus = "Audio memory init failed";
+  }
   Serial.println(soundStatus);
   // Code 6 from setRecorderMode = the audio library couldn't malloc its 160 KB FIFO.
   if (code == AUDIOLIB_ECODE_BUFFER_AREA_ERROR) {
@@ -175,7 +181,7 @@ static void soundBegin() {
     soundStatus = "Mic: not enough memory";
     Serial.print("SOUND: only room for a ");
     Serial.print(fifo / 1024);
-    Serial.println(" KB audio buffer (need 48 KB). Try Tools > Memory: 1024 KB.");
+    Serial.println(" KB audio buffer (need 48 KB). Use your known-working memory setting; test diagnostic mode.");
     soundAudio->end(); return;
   }
   Serial.print("SOUND: audio buffer ");
@@ -197,7 +203,7 @@ static void soundBegin() {
   soundRunning = true;
   soundLastRead = soundMaxGap = 0;                 // gap stats only count while the mic runs
   soundLastData = soundStartedAt = millis();
-  insectReset();
+  insectReset(soundFails == 0 || buzzCalibrationFrames < BUZZ_CALIBRATION_FRAMES);
   soundStatus = "Listening to four analog mics";
   Serial.println("SOUND: 4-channel capture started");
 }
@@ -221,7 +227,7 @@ static void serviceSound() {
   // Bounded draining keeps touch responsive; use the tested library default FIFO.
   // At most one classification per call: if the board falls behind, the CNN waits
   // and the mic buffer is emptied first.
-  insectAllowCnn(1);
+  insectAllowCnn(tft.drawingPage() ? 0 : 1);
   const uint32_t now0 = millis();
   if (soundLastRead && now0 - soundLastRead > soundMaxGap) soundMaxGap = now0 - soundLastRead;
   soundLastRead = now0;
@@ -250,15 +256,20 @@ static void serviceSound() {
         if (sample >= 32700 || sample <= -32700) soundClipUntil[ch] = clipDeadline;
       }
     }
+    float blockDb[4];
     for (uint8_t ch = 0; ch < SOUND_CHANNELS; ++ch) {
       const float mean = (float)sum[ch] / frames;
       const float variance = (float)squares[ch] / frames - mean * mean;
       const float rms = sqrtf(variance > 0 ? variance : 0);
       const float db = rms > 1 ? 20.0f * log10f(rms / 32768.0f) : -90;
+      blockDb[ch] = db;
       soundDb[ch] = 0.7f * soundDb[ch] + 0.3f * db;
     }
+    buzzObserveLevels(blockDb, frames);
     const uint32_t t0 = micros();
+#if !SOUND_DIAGNOSTIC_ONLY
     insectPush(soundPcm, frames, SOUND_CHANNELS);    // classifier (InsectAI.h)
+#endif
     soundAiUs += micros() - t0;
     soundAudioFrames += frames;
     if (soundRecording) {
@@ -302,7 +313,7 @@ static void soundStartFile() {
 // ---------------------------------------------------------------------------
 static const uint16_t insectColors[IM_NCLASS] = {COL_LABEL, COL_LIME, COL_CYAN, COL_BAD, COL_AMBER, COL_OK, COL_MAGENTA,
                                                 COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA,
-                                                COL_AMBER, COL_AMBER, COL_BAD,
+                                                COL_AMBER, COL_AMBER, COL_LIME, COL_OK,
                                                 COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT};   // other sounds: white   // other sounds: white
 // room > 0: if the "maybe" list doesn't fit in `room` pixels at size 2, drop names from the end ("…他").
 static void insectText(String& text, uint16_t& color, bool withPercent, int room = 0) {
@@ -313,6 +324,10 @@ static void insectText(String& text, uint16_t& color, bool withPercent, int room
     color = starting ? COL_WARN : COL_BAD;
   } else if (insectLabel < 0) {
     text = head + TR("Listening...", "準備中"); color = COL_WARN;
+  } else if (buzzLabel && (insectLabel==4 ||            // buzz candidate only when the main model sees no other sound
+             (insectLabel==0 && !insectMaybeN && insectAvg[0] < 0.5f))) {
+    text = buzzLabel==1 ? "Mosquito? (test)" : "Housefly? (test)";
+    color=COL_WARN;
   } else if (insectLabel == 0 && insectMaybeN) {        // not sure which: list the likely insects
     for (int n = insectMaybeN; n >= 1; --n) {
       text = head;
@@ -333,7 +348,7 @@ static void insectText(String& text, uint16_t& color, bool withPercent, int room
     color = insectColors[insectLabel];
   }
 }
-static const char* INSECT_LOG = "sounds3.csv";  // 21 sound columns (adds mo_pct); sound = code or maybe:KO+AO
+static const char* INSECT_LOG = "sounds4.csv";  // 22 sound columns (adds to_pct, sh_pct); sound = code or maybe:KO+AO
 static uint32_t insectRunsAtReport = 0;
 static int insectLogged = -2;                 // label written last (-2 = nothing yet)
 static uint32_t insectLogAt = 0;
@@ -341,7 +356,7 @@ static void insectLogLine() {
   if (!sdReady) return;
   const bool fresh = !SD.exists(INSECT_LOG);
   File f = SD.open(INSECT_LOG, FILE_WRITE);
-  if (!f) { Serial.println("SD: could not open sounds3.csv"); return; }
+  if (!f) { Serial.println("SD: could not open sounds4.csv"); return; }
   char stamp[20], line[224];                  // header is ~190 chars with 20 sound columns
   if (fresh) {                                 // is_insect: 1 = sure, 2 = maybe-list, 0 = not an insect
     int n = snprintf(line, sizeof(line), "millis,datetime,sound,is_insect,confidence_pct");
@@ -558,6 +573,7 @@ static void drawSoundLive(bool force) {
 }
 // Whole SOUND screen. Also used by the globe button (no change to audio state).
 static void drawSoundScreen() {
+  tft.beginPage();
   tft.fillScreen(COL_BG);
   tft.drawRect(BACK_X, BACK_Y, BACK_W, BACK_H, COL_CYAN);
   drawHudCorners(BACK_X, BACK_Y, BACK_W, BACK_H, COL_CYAN, 7);
@@ -568,6 +584,7 @@ static void drawSoundScreen() {
   drawClock(true);
   drawHudRules();
   drawSoundLive(true);
+  tft.endPage();
 }
 static void showSound() {
   currentScreen = SCREEN_SOUND;
@@ -591,3 +608,6 @@ static void soundTap(int x, int y) {
   soundLastDraw = millis() - 200;
   drawSoundLive(false);
 }
+
+
+

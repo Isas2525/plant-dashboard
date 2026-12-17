@@ -1,0 +1,498 @@
+[
+ {
+  "file": "acrida_videos1.wav",
+  "start_s": 0.0,
+  "end_s": 4.02,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence under title cards (Tethered Flight of Male Acrida cinerea / x1 Speed). Do not use as background: exact zeros are a shortcut."
+ },
+ {
+  "file": "acrida_videos1.wav",
+  "start_s": 4.02,
+  "end_s": 6.03,
+  "label": "acrida_flight",
+  "speed_factor": 1.0,
+  "note": "male tethered flight, card x1 Speed. Real time. Clap-and-peel clicks: ~14 clicks/2 s (5-7/s), 0.9 ms broadband transients peaking ~12 kHz, intervals multiples of ~33 ms wingbeat (video ~31 Hz). Lab background: strong 44-46 Hz LF peak + tonal lines (2162 Hz in both, 11.2/13.3 kHz) - possible lab shortcut."
+ },
+ {
+  "file": "acrida_videos1.wav",
+  "start_s": 6.03,
+  "end_s": 8.03,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence under 'x1/32 Speed' title card."
+ },
+ {
+  "file": "acrida_videos1.wav",
+  "start_s": 8.03,
+  "end_s": 17.045,
+  "label": "unusable",
+  "speed_factor": 0.03125,
+  "note": "Title card says 'x1/32 Speed'. Slowed audio is 44.1 kHz original held 32x (zero-order hold): image lines every 1378.1 Hz = 44100/32. Restore: low-pass slowed audio at ~680 Hz, keep every 32nd sample, treat as 48 kHz (bandwidth <=22 kHz). Restored click peak 11.9-12.1 kHz matches real-time clicks -> factor confirmed. Restored copy in restored/. Use only the restored version (0.283 s real time; acrida_flight after restoring)."
+ },
+ {
+  "file": "acrida_videos3.wav",
+  "start_s": 0.0,
+  "end_s": 4.02,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence under title cards (Tethered Flight of Female Acrida cinerea / x1 Speed). Do not use as background: exact zeros are a shortcut."
+ },
+ {
+  "file": "acrida_videos3.wav",
+  "start_s": 4.02,
+  "end_s": 6.03,
+  "label": "acrida_flight",
+  "speed_factor": 1.0,
+  "note": "female tethered flight, card x1 Speed. Real time. Clap-and-peel clicks: only 2-3 strong clicks in 2 s (peak ~10 kHz, 1.4 ms), else weak; wingbeat ~26 Hz (envelope AC 38.5 ms, video 25.9 Hz). Lab background: strong 44-46 Hz LF peak + tonal lines (2162 Hz in both, 11.2/13.3 kHz) - possible lab shortcut."
+ },
+ {
+  "file": "acrida_videos3.wav",
+  "start_s": 6.03,
+  "end_s": 8.03,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence under 'x1/32 Speed' title card."
+ },
+ {
+  "file": "acrida_videos3.wav",
+  "start_s": 8.03,
+  "end_s": 16.073,
+  "label": "unusable",
+  "speed_factor": 0.03125,
+  "note": "Title card says 'x1/32 Speed'. Slowed audio is 44.1 kHz original held 32x (zero-order hold): image lines every 1378.1 Hz = 44100/32. Restore: low-pass slowed audio at ~680 Hz, keep every 32nd sample, treat as 48 kHz (bandwidth <=22 kHz). Restored click peak 11.9-12.1 kHz matches real-time clicks -> factor confirmed. Restored copy in restored/. Use only the restored version (0.253 s real time; acrida_flight after restoring)."
+ },
+ {
+  "file": "acrida_videos2.wav",
+  "start_s": 0.0,
+  "end_s": 2.52,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence under title card 'Free Flight of Male Acrida cinerea x1/32 Speed'."
+ },
+ {
+  "file": "acrida_videos2.wav",
+  "start_s": 2.52,
+  "end_s": 14.549,
+  "label": "unusable",
+  "speed_factor": 0.03125,
+  "note": "Title card says 'x1/32 Speed'. Slowed audio is 44.1 kHz original held 32x (zero-order hold): image lines every 1378.1 Hz = 44100/32. Restore: low-pass slowed audio at ~680 Hz, keep every 32nd sample, treat as 48 kHz (bandwidth <=22 kHz). Restored click peak 11.9-12.1 kHz matches real-time clicks -> factor confirmed. Restored copy in restored/. Greenhouse free flight; NOT broadband noise - it is imaged slowed audio. Restored = 0.376 s real time, dominated by broadband field noise (3-10 kHz hump), only a few faint clicks; wingbeat from video ~33 Hz. Low SNR: use as acrida_flight only with care."
+ },
+ {
+  "file": "acrida_videos4.wav",
+  "start_s": 0.0,
+  "end_s": 2.52,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence under title card 'Free Flight of Female Acrida cinerea x1/32 Speed'."
+ },
+ {
+  "file": "acrida_videos4.wav",
+  "start_s": 2.52,
+  "end_s": 19.541,
+  "label": "unusable",
+  "speed_factor": 0.03125,
+  "note": "Title card says 'x1/32 Speed'. Slowed audio is 44.1 kHz original held 32x (zero-order hold): image lines every 1378.1 Hz = 44100/32. Restore: low-pass slowed audio at ~680 Hz, keep every 32nd sample, treat as 48 kHz (bandwidth <=22 kHz). Restored click peak 11.9-12.1 kHz matches real-time clicks -> factor confirmed. Restored copy in restored/. Greenhouse free flight; NOT broadband noise - it is imaged slowed audio. Restored = 0.532 s real time, dominated by broadband field noise (3-10 kHz hump), only a few faint clicks; wingbeat from video ~21 Hz. Low SNR: use as acrida_flight only with care."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 0.0,
+  "end_s": 0.67,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Digital silence then fade-in."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 0.67,
+  "end_s": 1.0,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 1.0,
+  "end_s": 1.52,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 1.52,
+  "end_s": 3.24,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 3.24,
+  "end_s": 3.82,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 3.82,
+  "end_s": 7.6,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 7.6,
+  "end_s": 8.2,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 8.2,
+  "end_s": 10.4,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 10.4,
+  "end_s": 10.92,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 10.92,
+  "end_s": 12.08,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 12.08,
+  "end_s": 12.57,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 12.57,
+  "end_s": 12.99,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 12.99,
+  "end_s": 13.77,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 13.77,
+  "end_s": 14.27,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 14.27,
+  "end_s": 14.87,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 14.87,
+  "end_s": 15.61,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 15.61,
+  "end_s": 16.9,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 16.9,
+  "end_s": 18.39,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Between song bursts: low hiss, weak 50 Hz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 18.39,
+  "end_s": 19.13,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Stridulation-type burst (behaviour not stated by source): 6-20 syllables, period ~58 ms (17 Hz), each syllable ~26 ms with 2 sub-pulses ~15 ms apart, broadband 2-18 kHz, peak 7.5-13.7 kHz."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 19.13,
+  "end_s": 19.87,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Hiss then fade-out (19.4-19.87)."
+ },
+ {
+  "file": "locusta_reference.wav",
+  "start_s": 19.87,
+  "end_s": 21.492,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Near-digital silence after fade-out."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 0.0,
+  "end_s": 1.4,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Pre-roll before announcement."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 1.4,
+  "end_s": 36.05,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Spoken narration (English museum announcement; voiced harmonics, formants <5 kHz). Not insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 36.05,
+  "end_s": 37.05,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "Edit gap between announcement and recording; different noise floor."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 37.05,
+  "end_s": 98.43,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 98.43,
+  "end_s": 98.9,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, 5 syllables, period 64 ms. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 98.9,
+  "end_s": 135.04,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 135.04,
+  "end_s": 135.69,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, 6 syllables, period 71 ms. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 135.69,
+  "end_s": 143.77,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 143.77,
+  "end_s": 144.31,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, 6 syllables, period 65 ms. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 144.31,
+  "end_s": 149.96,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 149.96,
+  "end_s": 150.93,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, two trains, period ~62 ms. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 150.93,
+  "end_s": 171.9,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 171.9,
+  "end_s": 172.25,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, 2 faint syllables, low SNR. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 172.25,
+  "end_s": 173.75,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 173.75,
+  "end_s": 174.17,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, 4 syllables, period 65 ms, SNR 27 dB. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 174.17,
+  "end_s": 178.45,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 178.45,
+  "end_s": 178.75,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Handling/mic thumps, clips near full scale; no insect. Hard negative or exclude."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 178.75,
+  "end_s": 200.2,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 200.2,
+  "end_s": 200.3,
+  "label": "locusta_other",
+  "speed_factor": 1.0,
+  "note": "Single faint broadband pulse (SNR ~11 dB); uncertain origin."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 200.3,
+  "end_s": 265.78,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 265.78,
+  "end_s": 266.76,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, ~14 syllables, period 54 ms, strongest (SNR 46 dB). Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 266.76,
+  "end_s": 269.04,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss (flat ~-100 dB/Hz to 20 kHz) + strong 50 Hz mains hum (UK) with harmonics; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 269.04,
+  "end_s": 269.48,
+  "label": "locusta_song",
+  "speed_factor": 1.0,
+  "note": "Pulse train, broadband 2-20 kHz, centroid ~9.5 kHz, peak 6.5-9 kHz, 5 syllables, period 53 ms. Behaviour not stated: looks like stridulation, but 15-19 Hz also equals Locusta wingbeat rate - could be wing/flight-related."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 269.48,
+  "end_s": 271.7,
+  "label": "background",
+  "speed_factor": 1.0,
+  "note": "Tape hiss + 50 Hz hum; no insect."
+ },
+ {
+  "file": "locusta_nhm_253a.wav",
+  "start_s": 271.7,
+  "end_s": 273.787,
+  "label": "unusable",
+  "speed_factor": 1.0,
+  "note": "End of tape, near-digital silence."
+ },
+ {
+  "file": "restored/acrida_videos1_slowpart_realtime_48k.wav",
+  "start_s": 0.0,
+  "end_s": 0.283,
+  "label": "acrida_flight",
+  "speed_factor": 1.0,
+  "note": "DERIVED: x1/32 part of acrida_videos1.wav restored to real time (peak-normalised to 0.5). male; 3 clicks @45/142/209 ms, peak ~12 kHz."
+ },
+ {
+  "file": "restored/acrida_videos2_slowpart_realtime_48k.wav",
+  "start_s": 0.0,
+  "end_s": 0.377,
+  "label": "acrida_flight",
+  "speed_factor": 1.0,
+  "note": "DERIVED: x1/32 part of acrida_videos2.wav restored to real time (peak-normalised to 0.5). male; free flight, field noise, few faint clicks, low SNR."
+ },
+ {
+  "file": "restored/acrida_videos3_slowpart_realtime_48k.wav",
+  "start_s": 0.0,
+  "end_s": 0.253,
+  "label": "acrida_flight",
+  "speed_factor": 1.0,
+  "note": "DERIVED: x1/32 part of acrida_videos3.wav restored to real time (peak-normalised to 0.5). female; 1 strong click @129 ms, peak 9.8 kHz."
+ },
+ {
+  "file": "restored/acrida_videos4_slowpart_realtime_48k.wav",
+  "start_s": 0.0,
+  "end_s": 0.533,
+  "label": "acrida_flight",
+  "speed_factor": 1.0,
+  "note": "DERIVED: x1/32 part of acrida_videos4.wav restored to real time (peak-normalised to 0.5). female; free flight, field noise, few faint clicks, low SNR."
+ }
+]

@@ -19,6 +19,7 @@
 */
 #include <SPI.h>
 #include <Adafruit_GFX.h>
+#include <stdlib.h>
 
 #ifndef TFT_SWAP_RED_BLUE
 #define TFT_SWAP_RED_BLUE 0
@@ -37,6 +38,41 @@ class TFT_ILI9488 : public Adafruit_GFX {
 
   // Called between chunks of long transfers (set it to serviceSound in setup).
   void (*idle)() = nullptr;
+
+  // A palette page buffer avoids a visible clear followed by many small draws.
+  // The current HUD uses 11 distinct RGB565 colours, each retained exactly.
+  bool enablePageBuffer() {
+    if (!_page) _page = (uint8_t*)malloc((uint32_t)_width * _height / 2);
+    return _page != nullptr;
+  }
+  bool drawingPage() const { return _composing || _presenting; }
+  void beginPage() {
+    if (!_page) return; // allocation failure retains the ordinary drawing path
+    _paletteCount = 0;
+    _composing = true;
+  }
+  void endPage() {
+    if (!_composing) return;
+    _composing = false;
+    _presenting = true;
+    startWrite();
+    window(0, 0, _width, _height);
+    const uint32_t total = (uint32_t)_width * _height;
+    for (uint32_t offset = 0; offset < total;) {
+      uint32_t n = total - offset;
+      if (n > CHUNK_PIXELS) n = CHUNK_PIXELS;
+      for (uint32_t i = 0; i < n; ++i) {
+        uint32_t p = offset + i;
+        uint8_t packed = _page[p / 2];
+        to666(_palette[(p & 1) ? packed >> 4 : packed & 15], &_buf[i * 3]);
+      }
+      SPI.send(_buf, n * 3);
+      offset += n;
+      if (offset < total && idle) idle();
+    }
+    endWrite();
+    _presenting = false;
+  }
 
   TFT_ILI9488(int8_t cs, int8_t dc, int8_t rst)
       : Adafruit_GFX(NATIVE_W, NATIVE_H), _cs(cs), _dc(dc), _rst(rst) {}
@@ -110,12 +146,14 @@ class TFT_ILI9488 : public Adafruit_GFX {
 
   // Nested start/end are allowed; only the outermost pair touches the bus.
   void startWrite() override {
+    if (_composing) return;
     if (_depth++ == 0) {
       SPI.beginTransaction(_settings);
       digitalWrite(_cs, LOW);
     }
   }
   void endWrite() override {
+    if (_composing) return;
     if (_depth == 0) return;
     if (--_depth == 0) {
       digitalWrite(_cs, HIGH);
@@ -130,6 +168,7 @@ class TFT_ILI9488 : public Adafruit_GFX {
   }
   void writePixel(int16_t x, int16_t y, uint16_t color) override {
     if (x < 0 || y < 0 || x >= _width || y >= _height) return;
+    if (_composing) { pagePixel(x, y, paletteIndex(color)); return; }
     window(x, y, 1, 1);
     uint8_t px[3];
     to666(color, px);
@@ -138,6 +177,20 @@ class TFT_ILI9488 : public Adafruit_GFX {
 
   void writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) override {
     if (!clip(x, y, w, h)) return;
+    if (_composing) {
+      uint8_t index = paletteIndex(color);
+      for (int16_t r = 0; r < h; ++r) {
+        uint32_t p = (uint32_t)(y + r) * _width + x;
+        int16_t left = w;
+        if (p & 1) { pagePixel(x, y + r, index); ++p; --left; }
+        uint32_t pairs = left / 2;
+        memset(_page + p / 2, index | (index << 4), pairs);
+        p += pairs * 2;
+        if (left & 1) _page[p / 2] = (_page[p / 2] & 0xF0) | index;
+        if ((r & 7) == 7 && idle) idle();
+      }
+      return;
+    }
     window(x, y, w, h);
     pushColor(color, (uint32_t)w * h);
   }
@@ -168,6 +221,15 @@ class TFT_ILI9488 : public Adafruit_GFX {
   // Same, but each source row is `stride` pixels long (only the first w are sent).
   void drawRGBBitmapStride(int16_t x, int16_t y, uint16_t* bitmap, int16_t w, int16_t h, int16_t stride) {
     if (w <= 0 || h <= 0) return;
+    if (_composing) {
+      for (int16_t r = 0; r < h; ++r) {
+        for (int16_t c = 0; c < w; ++c)
+          if (x+c >= 0 && y+r >= 0 && x+c < _width && y+r < _height)
+            pagePixel(x+c, y+r, paletteIndex(bitmap[(int32_t)r*stride+c]));
+        if ((r & 7) == 7 && idle) idle();
+      }
+      return;
+    }
     if (x < 0 || y < 0 || x + w > _width || y + h > _height) {
       startWrite();                                       // rare: clip pixel by pixel
       for (int16_t r = 0; r < h; r++)
@@ -198,6 +260,29 @@ class TFT_ILI9488 : public Adafruit_GFX {
   uint8_t _depth = 0;
   SPISettings _settings;
   uint8_t _buf[CHUNK_PIXELS * 3];
+  uint8_t* _page = nullptr;
+  uint16_t _palette[16];
+  uint8_t _paletteCount = 0;
+  bool _composing = false, _presenting = false;
+  uint8_t paletteIndex(uint16_t color) {
+    for (uint8_t i = 0; i < _paletteCount; ++i) if (_palette[i] == color) return i;
+    if (_paletteCount < 16) { _palette[_paletteCount] = color; return _paletteCount++; }
+    // Future artwork with >16 colours uses its nearest palette colour.
+    uint32_t best = 0xFFFFFFFF; uint8_t selected = 0;
+    for (uint8_t i = 0; i < 16; ++i) {
+      int r = (color >> 11) - (_palette[i] >> 11);
+      int g = ((color >> 5) & 63) - ((_palette[i] >> 5) & 63);
+      int b = (color & 31) - (_palette[i] & 31);
+      uint32_t d = 4*r*r + g*g + 4*b*b;
+      if (d < best) { best=d; selected=i; }
+    }
+    return selected;
+  }
+  void pagePixel(int16_t x, int16_t y, uint8_t index) {
+    uint32_t p = (uint32_t)y * _width + x;
+    uint8_t& packed = _page[p / 2];
+    packed = (p & 1) ? (packed & 15) | (index << 4) : (packed & 0xF0) | index;
+  }
 
   static void to666(uint16_t c, uint8_t* out) {
     uint8_t r = (c >> 11) & 0x1F, g = (c >> 5) & 0x3F, b = c & 0x1F;
