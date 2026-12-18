@@ -4,3 +4,4 @@ v15 changes (from v14)
 - キリギリス label is now キリギリス・バッタ; 2 grasshopper recordings added to it.
 - SD log: sounds5.csv (23 sound columns).
 - Includes the v14 fixes (mic restart keeps calibration; no false Mosquito? label).
+- Mosquito?/Housefly? label no longer shows while the main model hears talking, birds or machines (was 0.4 s false on one test clip).

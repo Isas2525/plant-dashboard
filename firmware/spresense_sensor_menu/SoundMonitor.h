@@ -316,6 +316,9 @@ static const uint16_t insectColors[IM_NCLASS] = {COL_LABEL, COL_LIME, COL_CYAN, 
                                                 COL_AMBER, COL_AMBER, COL_LIME, COL_OK, COL_CYAN,
                                                 COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT};   // other sounds: white   // other sounds: white
 // room > 0: if the "maybe" list doesn't fit in `room` pixels at size 2, drop names from the end ("…他").
+static float insectOtherShare() {   // talking, birds, machines, rain...
+  float o = 0; for (int k = IM_FIRST_OTHER; k < IM_NCLASS; ++k) o += insectAvg[k]; return o;
+}
 static void insectText(String& text, uint16_t& color, bool withPercent, int room = 0) {
   String head = TR("", "音: ");   // English is short so every state fits at size 3
   if (!soundRunning) {
@@ -325,7 +328,7 @@ static void insectText(String& text, uint16_t& color, bool withPercent, int room
   } else if (insectLabel < 0) {
     text = head + TR("Listening...", "準備中"); color = COL_WARN;
   } else if (buzzLabel && (insectLabel==4 ||            // buzz candidate only when the main model sees no other sound
-             (insectLabel==0 && !insectMaybeN && insectAvg[0] < 0.5f))) {
+             (insectLabel==0 && !insectMaybeN && insectAvg[0] < 0.5f && insectOtherShare() < 0.3f))) {
     text = buzzLabel==1 ? "Mosquito? (test)" : "Housefly? (test)";
     color=COL_WARN;
   } else if (insectLabel == 0 && insectMaybeN) {        // not sure which: list the likely insects
