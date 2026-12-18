@@ -313,7 +313,7 @@ static void soundStartFile() {
 // ---------------------------------------------------------------------------
 static const uint16_t insectColors[IM_NCLASS] = {COL_LABEL, COL_LIME, COL_CYAN, COL_BAD, COL_AMBER, COL_OK, COL_MAGENTA,
                                                 COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA,
-                                                COL_AMBER, COL_AMBER, COL_LIME, COL_OK,
+                                                COL_AMBER, COL_AMBER, COL_LIME, COL_OK, COL_CYAN,
                                                 COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT};   // other sounds: white   // other sounds: white
 // room > 0: if the "maybe" list doesn't fit in `room` pixels at size 2, drop names from the end ("…他").
 static void insectText(String& text, uint16_t& color, bool withPercent, int room = 0) {
@@ -348,7 +348,7 @@ static void insectText(String& text, uint16_t& color, bool withPercent, int room
     color = insectColors[insectLabel];
   }
 }
-static const char* INSECT_LOG = "sounds4.csv";  // 22 sound columns (adds to_pct, sh_pct); sound = code or maybe:KO+AO
+static const char* INSECT_LOG = "sounds5.csv";  // 23 sound columns (adds to_pct, sh_pct, sz_pct); sound = code or maybe:KO+AO
 static uint32_t insectRunsAtReport = 0;
 static int insectLogged = -2;                 // label written last (-2 = nothing yet)
 static uint32_t insectLogAt = 0;
@@ -356,7 +356,7 @@ static void insectLogLine() {
   if (!sdReady) return;
   const bool fresh = !SD.exists(INSECT_LOG);
   File f = SD.open(INSECT_LOG, FILE_WRITE);
-  if (!f) { Serial.println("SD: could not open sounds4.csv"); return; }
+  if (!f) { Serial.println("SD: could not open sounds5.csv"); return; }
   char stamp[20], line[224];                  // header is ~190 chars with 20 sound columns
   if (fresh) {                                 // is_insect: 1 = sure, 2 = maybe-list, 0 = not an insect
     int n = snprintf(line, sizeof(line), "millis,datetime,sound,is_insect,confidence_pct");

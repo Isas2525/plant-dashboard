@@ -4,9 +4,9 @@ Every file is checked through the board's own C++ classifier (ctest/ti) with a s
 import numpy as np, subprocess, glob, os, sys, wave, zipfile, io, csv, json
 from scipy.signal import butter, sosfilt, resample_poly
 sys.path.insert(0, '/home/claude/edgeai/train')
-C = json.load(open('/home/claude/edgeai/v6/items10.json')); CLS = C['CLS']; FO = C['FIRST_OTHER']
-OUT = '/home/claude/benchkit14'; os.makedirs(OUT, exist_ok=True)
-TI = '/home/claude/edgeai/ctest/ti14'
+C = json.load(open('/home/claude/edgeai/v6/items12.json')); CLS = C['CLS']; FO = C['FIRST_OTHER']
+OUT = '/home/claude/benchkit15'; os.makedirs(OUT, exist_ok=True)
+TI = '/home/claude/edgeai/ctest/ti15'
 rng = np.random.default_rng(5)
 FS = 48000
 
@@ -96,8 +96,11 @@ def load_seg(p, a, b):
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(a), '-t', str(b - a), '-i', p, '-ac', '1', '-ar', str(FS), '-f', 'f32le', '-'], capture_output=True).stdout
     return np.frombuffer(raw, np.float32).copy()
 add('10_トノサマバッタ', fit(segs('locusta_reference.wav', 'locusta_song'), 12), 'one', K('TO'), 'トノサマバッタ', 'Locust')
-sh = np.concatenate([segs('acrida_videos1.wav', 'acrida_flight'), segs('acrida_videos3.wav', 'acrida_flight')])
-add('10b_ショウリョウバッタ', fit(sh, 12), 'one', K('SH'), 'ショウリョウバッタ', 'Shoryo-batta')
+U = '/mnt/user-data/uploads/'
+sz = load(U + 'eddd66db-____.mp3'); sz = np.concatenate([sz[int(12.5 * FS):int(17.5 * FS)], sz[int(32.5 * FS):int(38.5 * FS)]])
+add('10b_スズムシ', fit(sz, 12), 'one', K('SZ'), 'スズムシ', 'Suzumushi')
+sz2 = load(U + '0f5eda88-________.mp3')[int(21 * FS):int(33 * FS)]
+add('10c_スズムシ2', sz2, 'one', K('SZ'), 'スズムシ', 'Suzumushi (2nd recording)')
 # 2) talking: alone, and over insects (voices never used in training)
 sp = speech()
 add('11_人の声だけ', fit(sp, 12), 'talk', None, '人の声（虫は出ない）', 'Talking (no insect)')

@@ -1,0 +1,6 @@
+v15 changes (from v14)
+- Added スズムシ (Suzumushi) - trained on 3 recordings.
+- トノサマバッタ trained on 3 recordings (was 2); a short song burst is now enough to show its name.
+- キリギリス label is now キリギリス・バッタ; 2 grasshopper recordings added to it.
+- SD log: sounds5.csv (23 sound columns).
+- Includes the v14 fixes (mic restart keeps calibration; no false Mosquito? label).

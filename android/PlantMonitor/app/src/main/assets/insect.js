@@ -1,14 +1,14 @@
 /* Insect identification panel. Listens to complete snapshots from protocol.js. */
 (function(){
   const names={BG:['No insects','虫なし'],KO:['Cricket','コオロギ'],AO:['Tree cricket','アオマツムシ'],HA:['Bee / hornet','ハチ'],
-    FL:['Fly','ハエ'],MO:['Mosquito','カ'],KT:['Grasshopper / katydid','キリギリス・バッタ'],SE:['Cicada','セミ'],
+    FL:['Fly','ハエ'],MO:['Mosquito','カ'],TO:['Migratory locust','トノサマバッタ'],SH:['Oriental longheaded grasshopper','ショウリョウバッタ'],SZ:['Bell cricket','スズムシ'],KT:['Grasshopper / katydid','キリギリス・バッタ'],SE:['Cicada','セミ'],
     AB:['Large brown cicada','アブラゼミ'],KU:['Bear cicada','クマゼミ'],TK:['Tsukutsuku-boshi cicada','ツクツクボウシ'],NI:['Kaempfer cicada','ニイニイゼミ'],
     HI:['Higurashi cicada','ヒグラシ'],MI:['Robust cicada','ミンミンゼミ'],KN:['Kanabun (flower chafer)','カナブン'],KG:['Koganemushi (chafer beetle)','コガネムシ'],
     KM:['Stink bug','カメムシ'],TN:['Ladybird','テントウムシ'],MB:['Bumblebee','マルハナバチ'],HR:['Hoverfly','ヒラタアブ'],
     KB:['Fungus gnat','キノコバエ'],AP:['Aphid','アブラムシ'],KZ:['Whitefly','コナジラミ'],TT:['Tomato leafminer moth','トマトキバガ'],
     SM:['Aphid midge','ショクガタマバエ'],
     BI:['Bird','鳥'],FR:['Frog','カエル'],HV:['People talking','人の声'],MA:['Machine','機械音'],RW:['Rain / wind','雨・風']};
-  const insects=new Set(['MO','KO','AO','HA','FL','KT','SE','AB','KU','TK','NI','HI','MI','KN','KG','KM','TN','MB','HR','KB','AP','KZ','TT','SM']);
+  const insects=new Set(['TO','SH','SZ','MO','KO','AO','HA','FL','KT','SE','AB','KU','TK','NI','HI','MI','KN','KG','KM','TN','MB','HR','KB','AP','KZ','TT','SM']);
   const el=id=>document.getElementById(id);
   let last=0;
   function show(name,detail,pill,cls){

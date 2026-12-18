@@ -6,7 +6,7 @@
   const statusWords={scd:['none','start','warm','ok','stale'],rtc:['none','board','rx8130']};
   // sound / insect codes sent by the board (InsectAI.h insectCodes) + 'maybe' (not sure: see maybe=)
   const insectCodes=['BG','KO','AO','HA','FL','KT','SE','AB','KU','TK','NI','HI','MI','KN','KG',
-    'MO','KM','TN','MB','HR','KB','AP','KZ','TT','SM','BI','FR','HV','MA','RW','maybe','wait','off'];
+    'TO','SH','SZ','MO','KM','TN','MB','HR','KB','AP','KZ','TT','SM','BI','FR','HV','MA','RW','maybe','wait','off'];
   class SnapshotDecoder{
     constructor(onSample){this.onSample=onSample;this.reset();}
     reset(){this.buffer='';this.pending=null;this.started=0;}
