@@ -1,28 +1,121 @@
 <!doctype html>
-<html lang="en">
+<html lang="ja">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#10231d"><title>Plant Observatory</title>
-<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1a14">
+<title>植物モニター</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
 </head>
-<body>
-<main>
-<header><div class="brand"><span class="mark">◒</span><div>PLANT OBSERVATORY<small>SPRESENSE · FIELD MONITOR</small></div></div><span id="clock"></span></header>
-<section class="intro"><div><p class="eyebrow">A CLOSER LOOK AT YOUR PLANT</p><h1>Small signals.<br> A living picture.</h1><p class="muted">Soil, air and sound, together.</p></div><div class="plant" aria-hidden="true">❧</div></section>
-<section class="connection"><div><span id="dot" class="dot"></span><strong id="connection">Not connected</strong><p id="lastUpdate">Connect both Spresense boards to see live readings.</p></div><button id="connect" class="primary">Connect devices ↗</button><button id="disconnect" hidden>Disconnect</button></section>
-<p id="notice" role="status" aria-live="polite">Two boards: PLANT-SENSOR (soil, air) and PLANT-SOUND (mics, insects). Disconnect nRF Connect first.</p>
-<div class="section-title"><h2>System status</h2><span id="statusSummary">Waiting for the boards</span></div>
-<section class="panel status-panel" aria-label="System status"><div id="health" class="status-grid"></div><div class="stats"><div class="stat"><b id="statConnected">—</b><span>CONNECTED</span></div><div class="stat"><b id="statReadings">0</b><span>READINGS</span></div><div class="stat"><b id="statReceived">—</b><span>RECEIVED</span></div><div class="stat"><b id="statUptime">—</b><span>UPTIME SENSOR · SOUND</span></div></div><ul id="alerts" class="alerts" aria-live="polite"></ul></section>
-<div class="section-title"><h2>Environment</h2><span>Tap a card to explore</span></div>
-<section class="cards" aria-label="Sensor readings">
-<button class="card selected" data-key="soil_pct" style="--accent:#a9d77b"><span class="card-label">01 / SOIL MOISTURE <span>↗</span></span><div class="reading"><b id="soil_pct">—</b><span>%</span></div><span class="badge" data-badge="soil_pct" hidden></span><p id="soilMeta">Estimated voltage — · ADC —</p><svg class="spark" data-spark="soil_pct" viewBox="0 0 260 50" aria-hidden="true"></svg><small>Calibrated relative wetness</small></button>
-<button class="card" data-key="temp_C" style="--accent:#efb886"><span class="card-label">02 / TEMPERATURE <span>↗</span></span><div class="reading"><b id="temp_C">—</b><span>°C</span></div><span class="badge" data-badge="temp_C" hidden></span><p>Air temperature</p><svg class="spark" data-spark="temp_C" viewBox="0 0 260 50" aria-hidden="true"></svg><small>SCD40 sensor</small></button>
-<button class="card" data-key="rh_pct" style="--accent:#83c9d9"><span class="card-label">03 / HUMIDITY <span>↗</span></span><div class="reading"><b id="rh_pct">—</b><span>%</span></div><span class="badge" data-badge="rh_pct" hidden></span><p>Relative humidity</p><svg class="spark" data-spark="rh_pct" viewBox="0 0 260 50" aria-hidden="true"></svg><small>SCD40 sensor</small></button>
-<button class="card" data-key="co2_ppm" style="--accent:#b6a5e2"><span class="card-label">04 / CARBON DIOXIDE <span>↗</span></span><div class="reading"><b id="co2_ppm">—</b><span>ppm</span></div><span class="badge" data-badge="co2_ppm" hidden></span><p>CO₂ concentration</p><svg class="spark" data-spark="co2_ppm" viewBox="0 0 260 50" aria-hidden="true"></svg><small>SCD40 sensor</small></button>
+<body class="design-glass theme-dark">
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<main class="wrap">
+
+<header class="top">
+  <h1 data-t="title">植物モニター</h1>
+  <span class="sp"></span>
+  <span class="chip" id="chipSensor"><span class="dot"></span><span data-t="chipSensor">センサー</span></span>
+  <span class="chip" id="chipSound"><span class="dot"></span><span data-t="chipSound">音</span></span>
+  <span class="time" id="clock">--:--</span>
+  <button class="icon-btn" id="openSettings" aria-label="設定" data-t-aria="settings">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+  </button>
+</header>
+
+<section class="glass banner" id="banner" aria-live="polite">
+  <div class="badge" id="bannerIcon">✓</div>
+  <div><b id="bannerTitle"></b><small id="bannerText"></small></div>
 </section>
-<section class="panel history"><div class="section-title"><div><p class="eyebrow">THE LAST LITTLE WHILE</p><h2 id="chartTitle">Soil moisture</h2></div><select id="range" aria-label="History duration"><option value="300">5 minutes</option><option value="1800">30 minutes</option><option value="3600">1 hour</option></select></div><div class="chart-wrap"><svg id="chart" viewBox="0 0 640 230" role="img" aria-label="Sensor history graph"></svg><p id="emptyChart">Your history begins with the first reading.</p></div><div class="chart-summary"><span id="minimum">MIN —</span><span id="maximum">MAX —</span><span>PHONE SESSION HISTORY</span></div></section>
-<section class="panel"><div class="section-title"><div><p class="eyebrow">LISTEN TO THE SURROUNDINGS</p><h2>Four microphones</h2></div><span id="audioState" class="pill">Off</span></div><div id="meters" class="meters"></div><p class="muted" id="micHint">Connect the sound board (PLANT-SOUND) to see the microphones.</p><small>Levels are dBFS, not calibrated sound pressure. Labels follow board channel order.</small></section>
-<section class="insect" aria-live="polite"><span class="insect-icon">⌁</span><div><h2 id="insectName">Insect identification</h2><p id="insectDetail">Connect the board to see what its microphones hear.</p></div><span id="insectPill" class="pill">Not active</span></section>
-<footer><button id="export">Export readings ↓</button><button id="demo">Preview with demo data</button><p>Readings stay in this page’s memory. Export before closing.<br>Keep this page open and your phone near the board.</p><details><summary>Connection help</summary><p id="helpText">Use Chrome on Android and open this dashboard over HTTPS. Allow Bluetooth / Nearby devices when prompted. Tap Connect once per board and choose PLANT-SENSOR, then PLANT-SOUND. Disconnect other Bluetooth apps first. If a board is not listed, restart it and scan again.</p><p>This dashboard displays telemetry; it does not control the TFT or start recordings. Soil percentage is relative to your dry/wet calibration, not volumetric water content. Existing TFT history and SD files are not transferred; each board keeps its own SD log (log.csv on the sensor board, sounds5.csv on the sound board).</p></details></footer>
-</main><script src="protocol.js"></script><script src="app.js"></script><script src="insect.js"></script>
-</body></html>
+
+<section class="glass connect-bar" id="connectBar">
+  <div class="links">
+    <p><span class="dot" id="dotSensor"></span><b data-t="sensorBoard">センサーボード</b> <span id="linkSensor"></span></p>
+    <p><span class="dot" id="dotSound"></span><b data-t="soundBoard">音ボード</b> <span id="linkSound"></span></p>
+  </div>
+  <button class="primary" id="connect" data-t="connect">接続する</button>
+  <button class="ghost" id="disconnect" data-t="disconnect" hidden>切断</button>
+</section>
+<p class="notice" id="notice" role="status" aria-live="polite"></p>
+
+<div class="layout">
+  <div class="col">
+    <section class="cards" aria-label="Sensor readings">
+      <button class="glass card selected" data-key="soil_pct" style="--a:var(--soil)"><span class="lab" data-t="soil">土の水分</span><span class="val"><b id="v_soil_pct">—</b><span class="unit">%</span></span><span class="pill" id="p_soil_pct"></span><svg class="spark" data-spark="soil_pct" viewBox="0 0 70 26" aria-hidden="true"></svg></button>
+      <button class="glass card" data-key="temp_C" style="--a:var(--temp)"><span class="lab" data-t="temp">気温</span><span class="val"><b id="v_temp_C">—</b><span class="unit">℃</span></span><span class="pill" id="p_temp_C"></span><svg class="spark" data-spark="temp_C" viewBox="0 0 70 26" aria-hidden="true"></svg></button>
+      <button class="glass card" data-key="rh_pct" style="--a:var(--hum)"><span class="lab" data-t="hum">湿度</span><span class="val"><b id="v_rh_pct">—</b><span class="unit">%</span></span><span class="pill" id="p_rh_pct"></span><svg class="spark" data-spark="rh_pct" viewBox="0 0 70 26" aria-hidden="true"></svg></button>
+      <button class="glass card" data-key="co2_ppm" style="--a:var(--co2)"><span class="lab">CO2</span><span class="val"><b id="v_co2_ppm">—</b><span class="unit">ppm</span></span><span class="pill" id="p_co2_ppm"></span><svg class="spark" data-spark="co2_ppm" viewBox="0 0 70 26" aria-hidden="true"></svg></button>
+    </section>
+
+    <section class="glass chart-card">
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-key="soil_pct" data-t="soil">土の水分</button>
+        <button class="tab" data-key="temp_C" data-t="temp">気温</button>
+        <button class="tab" data-key="rh_pct" data-t="hum">湿度</button>
+        <button class="tab" data-key="co2_ppm">CO2</button>
+        <select id="range" aria-label="range">
+          <option value="300" data-t="r5">5分</option>
+          <option value="1800" data-t="r30">30分</option>
+          <option value="3600" data-t="r60">1時間</option>
+        </select>
+      </div>
+      <div class="chart-wrap"><svg id="chart" viewBox="0 0 600 190" preserveAspectRatio="none" role="img"></svg><p id="emptyChart" data-t="emptyChart">最初のデータが届くとグラフが始まります</p></div>
+      <div class="chart-foot"><span id="minimum">—</span><span id="maximum">—</span></div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="glass insect">
+      <div class="lab" data-t="hearing">いま聞こえる音</div>
+      <div class="name" id="insectName">—</div>
+      <div class="bar"><i id="confBar"></i></div>
+      <div class="row"><span id="insectDetail"></span><span id="insectSince"></span></div>
+      <div class="recent">
+        <div class="lab" data-t="recent">最近聞こえた音</div>
+        <ul id="recentList"></ul>
+      </div>
+      <div class="row mic-row"><span data-t="mics">マイク 4本</span><span id="micState"></span></div>
+      <div class="mics" id="meters"><i></i><i></i><i></i><i></i></div>
+    </section>
+
+    <details class="glass status-card" id="statusCard">
+      <summary><span data-t="status">接続と機器の状態</span><span class="summary-right" id="statusSummary"></span></summary>
+      <div id="health" class="status-grid"></div>
+      <div class="stats">
+        <div><b id="statConnected">—</b><span data-t="statConnected">接続時間</span></div>
+        <div><b id="statReadings">0</b><span data-t="statReadings">受信数</span></div>
+        <div><b id="statReceived">—</b><span data-t="statReceived">受信率</span></div>
+        <div><b id="statUptime">—</b><span data-t="statUptime">稼働時間 センサー・音</span></div>
+      </div>
+      <ul id="alerts" class="alerts" aria-live="polite"></ul>
+    </details>
+  </div>
+</div>
+</main>
+
+<!-- settings sheet -->
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<section class="glass sheet" id="settings" role="dialog" aria-modal="true" hidden>
+  <div class="sheet-head"><h2 data-t="settings">設定</h2><button class="icon-btn" id="closeSettings" aria-label="close">✕</button></div>
+  <div class="set-row"><span data-t="language">言語</span>
+    <div class="seg" data-setting="lang"><button data-v="ja">日本語</button><button data-v="en">English</button></div></div>
+  <div class="set-row"><span data-t="theme">テーマ</span>
+    <div class="seg" data-setting="theme"><button data-v="auto" data-t="auto">自動</button><button data-v="light" data-t="light">ライト</button><button data-v="dark" data-t="dark">ダーク</button></div></div>
+  <div class="set-row col"><span data-t="design">デザイン</span>
+    <div class="designs" data-setting="design">
+      <button data-v="glass"><i class="sw sw-glass"></i><span data-t="dGlass">ガラス</span></button>
+      <button data-v="a"><i class="sw sw-a"></i><span data-t="dA">やさしいカード</span></button>
+      <button data-v="b"><i class="sw sw-b"></i><span data-t="dB">シンプル</span></button>
+      <button data-v="c"><i class="sw sw-c"></i><span data-t="dC">色タイル</span></button>
+    </div></div>
+  <div class="set-row col"><span data-t="other">その他</span>
+    <div class="other-btns"><button class="ghost" id="export" data-t="export">データを書き出す (CSV)</button><button class="ghost" id="demo" data-t="demo">デモ表示</button></div></div>
+  <details class="help"><summary data-t="help">接続のヘルプ</summary><p id="helpText"></p></details>
+  <p class="version" id="version"></p>
+</section>
+
+<script src="protocol.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

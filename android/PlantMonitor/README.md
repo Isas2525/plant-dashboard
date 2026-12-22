@@ -1,4 +1,4 @@
-# Plant Monitor – offline Android app for the Spresense
+# Plant Monitor 2.0 – offline Android app for the Spresense
 
 The same dashboard as the web version (cards, history chart, mic meters, CSV export, and the
 on-board insect recognition: one name when the board is sure, or a 「…かもしれません」 list when not),
@@ -6,6 +6,8 @@ packed inside an Android app. Bluetooth is handled natively, so it needs no webs
 and no internet once it's installed.
 
 - Boards: `PLANT-SENSOR` (soil, SCD40) and `PLANT-SOUND` (mics, insect AI), each its own link; service `0x3802`, notify characteristic `0x4A02`. The old one-board firmware (`SPR-PERIPHERAL`) still connects on the sound link.
+- Settings (gear button): language 日本語 / English (starts in Japanese), theme Auto / Light / Dark, design Glass (default) / Soft cards / Simple / Colour tiles. Saved on the phone.
+- Glass blur needs an up-to-date Android System WebView (Play Store); older ones show plain see-through tiles.
 - Phones: Android 7.0 and newer
 - Exports: `Downloads/PlantMonitor/` (Android 10+)
 
