@@ -133,6 +133,41 @@ with sync_playwright() as p:
     pg.click('#openSettings'); pg.click('#demo'); pg.wait_for_timeout(1500)
     check('demo shows both boards', txt('#v_co2_ppm') != '—' and 'デモ' in txt('#bannerTitle'), (txt('#v_co2_ppm'), txt('#bannerTitle')))
     check('no JS errors', not errs, errs)
+    # ---- 2.2: fast lines, clearer errors, held boards
+    pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(300); pg.click('#connect')
+    ev({'type':'status','board':'sound','state':'scanning','code':'scanWait','message':'9'}); pg.wait_for_timeout(100)
+    check('scan limit: says how long to wait', '9秒' in txt('#linkSound') and '9秒' in txt('#notice'), (txt('#linkSound'), txt('#notice')))
+    ev({'type':'status','board':'sound','state':'error','code':'notFound','message':'x'}); pg.wait_for_timeout(100)
+    check('not found: tells what to do on the board, in Japanese', 'アイコンをタップ' in txt('#notice') and txt('#btnSound') == '接続', txt('#notice'))
+    ev({'type':'status','board':'sound','state':'error','code':'pairing','message':'x'}); pg.wait_for_timeout(100)
+    check('pairing problem explained', '削除' in txt('#notice') and txt('#linkSound') == 'ペアリングエラー', (txt('#linkSound'), txt('#notice')))
+    pg.click('#btnSound'); pg.wait_for_timeout(100)
+    ev({'type':'found','address':'CD:AB:14:06:84:20','name':'PLANT-SOUND','held':True}); ev({'type':'scanDone','code':'scanWait:7'}); pg.wait_for_timeout(100)
+    check('list: board held by this phone is shown, wait is explained', '接続を保持中' in txt('#pickerList') and '7秒' in txt('#pickerHint'), (txt('#pickerList').replace('\n',' '), txt('#pickerHint')))
+    pg.query_selector_all('#pickerList li button')[0].click()
+    ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SOUND','address':'CD:AB:14:06:84:20'})
+    ev({'type':'data','board':'sound','text':'m=-10,-10,-10,-10\n'}); check('fast line before the first full reading is ignored', pg.evaluate('window.__plantDashboard.links.sound.latest') is None)
+    # replay exactly what the simulated board sent
+    rows = [l.rstrip('\n').split('\t') for l in open('/home/claude/harness16/sent_sound.txt')]
+    pk = [[int(a), b.replace('\\n', '\n')] for a, b in rows]
+    REPLAY = """async pk => { const m=[...document.querySelectorAll('#meters i')]; let last='',n=0,gap=0,at=0,name=0; const t0=performance.now();
+      const mo=new MutationObserver(()=>{const k=m.map(x=>x.style.getPropertyValue('--h')).join(); if(k!==last){const now=performance.now(); if(at)gap=Math.max(gap,now-at); at=now; last=k;n++;}});
+      m.forEach(x=>mo.observe(x,{attributes:true}));
+      for(const [t,s] of pk){ const w=t-(performance.now()-t0); if(w>0) await new Promise(r=>setTimeout(r,w)); window.__nativeBle({type:'data',board:'sound',text:s});
+        if(!name && document.getElementById('insectName').textContent==='コオロギ') name=performance.now()-t0; }
+      return {n, gap:Math.round(gap), secs:(performance.now()-t0)/1000, name:Math.round(name)}; }"""
+    for w, h, d, need in ((1180, 900, 'a', 10), (412, 900, 'glass', 8)):
+        pg.set_viewport_size({'width': w, 'height': h})
+        pg.evaluate("d=>{const D=window.__plantDashboard;D.settings.design=d;D.applySettings();document.getElementById('insectName').textContent=''}", d)
+        ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SOUND','address':'CD:AB:14:06:84:20'}); pg.wait_for_timeout(300)
+        res = pg.evaluate(REPLAY, pk); r = res['n'] / (res['secs'] - 0.6)
+        check('mic bars move at least %d times a second: %s, %d px' % (need, d, w), r >= need, '%.1f per second, longest gap %d ms' % (r, res['gap']))
+    check('new insect name on the phone within 0.5 s of the board', 3000 <= res['name'] <= 3500, 'board changed at 3000 ms, phone at %d ms' % res['name'])
+    before = txt('#micState'); check('mic state still says running', '動作中' in before, before)
+    check('no JS errors after live lines', not errs, errs)
+    # lost link: keeps trying, then stops when the user cancels
+    pg.evaluate('__calls.length = 0'); ev({'type':'status','board':'sound','state':'disconnected'}); pg.wait_for_timeout(300); pg.click('#btnSound'); pg.wait_for_timeout(1800)
+    check('cancel during reconnect stops the retries', 'reconnect:sound' not in pg.evaluate('__calls') and txt('#btnSound') == '接続', pg.evaluate('__calls'))
     # browser mode
     pg2 = ctx.new_page(); e2 = []; pg2.on('pageerror', lambda e: e2.append(str(e))); pg2.goto(ASSETS); pg2.wait_for_timeout(300)
     check('browser mode loads without errors', not e2, e2)

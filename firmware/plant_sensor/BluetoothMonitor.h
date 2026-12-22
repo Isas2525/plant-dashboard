@@ -6,8 +6,22 @@
 static BLE1507* telemetryBle = nullptr;
 static bool telemetryReady = false;
 static volatile bool telemetryRestart = false;
+// Is a phone really there? The app turns notifications on again every 2 s; each
+// time the library calls telemetryNotifyChanged(). A phone that keeps the radio
+// link but stopped listening (app closed, frozen, link left open) goes silent,
+// so the board drops the link, shows "not connected" and can be found again.
+// Apps that never repeat it (nRF Connect, a browser) are not judged this way.
+#define BT_BEAT_TIMEOUT_MS 8000UL
+#define BT_FAIL_LOST       3        // sends that failed in a row = link is dead
+static volatile uint32_t telemetryBeatAt = 0;
+static volatile uint16_t telemetryBeats = 0;      // heartbeats seen on this link
+static volatile bool telemetryWasOn = false;
+static uint8_t telemetryFails = 0;
+static uint32_t telemetryDropAt = 0, telemetryAdvertiseAt = 0;
+static bool telemetryReleased = false;            // the board gave this link up
 static uint32_t telemetryLastSend = 0, telemetryLastError = 0;
-static uint32_t telemetryInterval = 100;
+#define BT_SLOT_MS 40UL                           // one packet per slot
+static uint32_t telemetryInterval = BT_SLOT_MS;
 static uint8_t telemetryRow = 0;
 static uint32_t telemetrySequence = 0;
 // Bluetooth start-up retries. The BLE1507 (nRF52) sometimes times out while
@@ -23,11 +37,47 @@ static uint32_t telemetryRetryAt = 0;
 // treats it as the end of a reading.
 #define TELEMETRY_ROWS 20
 static char telemetryLines[TELEMETRY_ROWS][21];
-static uint8_t telemetryRowCount = TELEMETRY_ROWS;   // lines in the current snapshot
+static uint8_t telemetryRowCount = 0;   // lines in the current snapshot
 
 static void telemetryDisconnected(uint16_t) {
   // Do not invoke BLE operations from the Bluetooth callback.
+  telemetryBeats = 0;
+  telemetryWasOn = false;
   telemetryRestart = true;
+}
+// The phone switched notifications on (first time, or as its heartbeat) or off.
+static void telemetryNotifyChanged(struct ble_gatt_char_s*) {
+  // "On" while it was already on = the app's heartbeat. Off/on by hand is not.
+  const bool on = telemetryBle && telemetryBle->is_ble_notify_enabled();
+  telemetryBeatAt = millis();
+  if (!on) telemetryBeats = 0;
+  else if (telemetryWasOn && telemetryBeats < 60000) telemetryBeats++;
+  telemetryWasOn = on;
+}
+static bool telemetryPhoneSilent() {
+  // Signed: a heartbeat may arrive (Bluetooth task) between the two clock reads.
+  return telemetryBeats >= 1 && (int32_t)(millis() - telemetryBeatAt) > (int32_t)BT_BEAT_TIMEOUT_MS;
+}
+// True only while a phone is connected, listening and receiving.
+static bool telemetryLinked() {
+  return telemetryReady && telemetryBle && telemetryBle->is_ble_notify_enabled() && !telemetryReleased &&
+         telemetryFails < BT_FAIL_LOST && !telemetryPhoneSilent();
+}
+// Ends the radio link from this side. The SDK then advertises again by itself.
+static void telemetryDrop(const char* why) {
+  telemetryDropAt = millis();
+  telemetryReleased = true;
+  Serial.print("BT: dropping the phone link ("); Serial.print(why); Serial.println(")");
+  struct ble_state_s st;
+  memset(&st, 0, sizeof(st));
+  st.ble_connect_handle = 0;                      // one phone at a time: the first handle
+  if (ble_disconnect(&st) != 0) { st.ble_connect_handle = 1; ble_disconnect(&st); }
+}
+// Bluetooth icon tapped: let go of whatever phone holds the board.
+static void bluetoothRelease() {
+  if (!telemetryReady || !telemetryBle) return;
+  telemetryDrop("icon tapped");                   // also ends a link that never switched readings on
+  telemetryAdvertiseAt = millis() + 2000;
 }
 
 // One start attempt. Returns true when Bluetooth is up and advertising.
@@ -43,6 +93,7 @@ static bool beginBluetooth() {
   telemetryAttempts++;
   telemetryBle = BLE1507::getInstance();
   telemetryBle->setDisconnectCallback(telemetryDisconnected);
+  telemetryBle->setNotifyPeripheralCallback(telemetryNotifyChanged);
   if (!telemetryBle->beginPeripheral(name, address, 0x3802, 0x4a02)) {
     telemetryRetryAt = millis() + BT_RETRY_MS;
     Serial.print("BT: init failed (attempt ");
@@ -149,34 +200,115 @@ static void snapshotBluetooth() {
   telemetryRowCount = n;
 }
 
+// Several short lines travel in one packet (up to 20 bytes, the default BLE size).
+static int telemetryPack(char* out) {
+  int len = 0;
+  while (telemetryRow < telemetryRowCount) {
+    const int n = strlen(telemetryLines[telemetryRow]);
+    if (len + n > 20) break;
+    memcpy(out + len, telemetryLines[telemetryRow], n);
+    len += n; telemetryRow++;
+  }
+  out[len] = 0;
+  return len;
+}
+
+#if HAS_SOUND
+// Fast lines, sent between the snapshot packets:
+//   m=-40,-52,-61,-35   mic levels in dBFS, every other slot (about 12 times a second)
+//   i=KO,91             result, as soon as it changes ("i=?TK+TO+KT,60" = not sure, "i=!MQ,0" = wing beat)
+static char telemetryInsectSent[21] = "";
+static void telemetryInsectLine(char* out) {
+  const bool live = soundRunning && !soundFault && millis() - soundLastData < 1000;
+  const int pct = (int)(insectConf * 100 + 0.5f);
+  if (!live) strcpy(out, "i=off,0\n");
+  else if (insectLabel < 0) strcpy(out, "i=wait,0\n");
+  else if (buzzLabel) snprintf(out, 21, "i=!%s,0\n", buzzLabel == 1 ? "MQ" : "HF");
+  else if (insectLabel == 0 && insectMaybeN) {
+    int m = snprintf(out, 21, "i=?");
+    for (int i = 0; i < insectMaybeN; ++i) m += snprintf(out + m, 21 - m, "%s%s", i ? "+" : "", insectCodes[insectMaybe[i]]);
+    snprintf(out + m, 21 - m, ",%d\n", pct);
+  } else snprintf(out, 21, "i=%s,%d\n", insectCodes[insectLabel], pct);
+}
+static bool telemetryFast(char* out) {
+  static uint8_t turn = 0;
+  char now[21];
+  telemetryInsectLine(now);
+  // compare without the percentage, so only a new result jumps the queue
+  const size_t k = strcspn(now, ",");
+  if (k != strcspn(telemetryInsectSent, ",") || strncmp(now, telemetryInsectSent, k) != 0) {
+    strcpy(telemetryInsectSent, now); strcpy(out, now); return true;
+  }
+  if (++turn & 1) return false;
+  if (!(soundRunning && !soundFault && millis() - soundLastData < 1000)) return false;
+  int v[4];
+  for (int ch = 0; ch < 4; ++ch) v[ch] = constrain((int)lroundf(soundDb[ch]), -99, 0);
+  snprintf(out, 21, "m=%d,%d,%d,%d\n", v[0], v[1], v[2], v[3]);
+  return true;
+}
+#else
+static bool telemetryFast(char*) { return false; }
+#endif
+
 static void serviceBluetooth() {
   if (!telemetryReady) return;
-  if (telemetryRestart) {
+  const uint32_t now = millis();
+  if (telemetryRestart) {                        // the phone left
     telemetryRestart = false;
-    telemetryRow = 0;
-    // The SDK may already resume advertising. A failed call is reported only.
-    if (!telemetryBle->startAdvertise()) Serial.println("BT: advertising restart not accepted");
+    telemetryRow = 0; telemetryFails = 0; telemetryReleased = false; telemetryDropAt = 0;
+    Serial.println("BT: phone disconnected; waiting for a phone");
+    // The SDK restarts advertising itself. Asking at the same moment could disturb
+    // that, so this check comes 2 s later (refused = it is already advertising).
+    telemetryAdvertiseAt = now + 2000;
   }
-  if (!telemetryBle->is_ble_notify_enabled()) {
-    telemetryRow = 0;
+  const bool enabled = telemetryBle->is_ble_notify_enabled();
+  if (!enabled) {
+    telemetryRow = 0; telemetryFails = 0; telemetryReleased = false; telemetryDropAt = 0;
+#if HAS_SOUND
+    telemetryInsectSent[0] = 0;
+#endif
+    if (telemetryAdvertiseAt && (int32_t)(now - telemetryAdvertiseAt) >= 0) {
+      telemetryAdvertiseAt = 0;
+      Serial.println(telemetryBle->startAdvertise() ? "BT: advertising again" : "BT: already advertising (ok)");
+    }
     return;
   }
-  const uint32_t now = millis();
+  telemetryAdvertiseAt = 0;
+  if (telemetryReleased) {                       // waiting for the link to end; ask again every 5 s
+    if (now - telemetryDropAt >= 5000) telemetryDrop("still open");
+    return;
+  }
+  if (telemetryPhoneSilent()) { telemetryDrop("phone stopped listening"); return; }
+  if (telemetryFails >= BT_FAIL_LOST) { telemetryDrop("sending failed"); return; }
+
   if (now - telemetryLastSend < telemetryInterval) return;
+  char packet[24];
+  const uint8_t rowBefore = telemetryRow;
+  static uint32_t snapshotAt = 0;
+  if (!telemetryFast(packet)) {
+    if (telemetryRow >= telemetryRowCount) telemetryRow = 0;
+    if (telemetryRow == 0) {
+      if (now - snapshotAt < 1000) return;       // one full snapshot a second is plenty
+      snapshotAt = now;
+      snapshotBluetooth();
+    }
+    if (!telemetryPack(packet)) { telemetryRow = 0; return; }
+  }
   telemetryLastSend = now;
-  if (telemetryRow == 0) snapshotBluetooth();
-  char* line = telemetryLines[telemetryRow];
-  // Each notification fits the default 20-byte ATT payload; no MTU request needed.
-  if (telemetryBle->writeNotify((uint8_t*)line, strlen(line))) {
-    telemetryInterval = 100;
-    telemetryRow = (telemetryRow + 1) % telemetryRowCount;
+  if (telemetryBle->writeNotify((uint8_t*)packet, strlen(packet))) {
+    telemetryFails = 0;
+    // A slow link makes this call wait. Send less often then, so the microphones,
+    // the classifier and the screen keep at least 3/4 of the time.
+    const uint32_t took = millis() - now;
+    telemetryInterval = constrain(took * 4, BT_SLOT_MS, 250UL);
   } else {
-    // Avoid hammering the transport if the link fails.
-    telemetryLastSend = now;
-    telemetryInterval = 1000;
+    telemetryRow = rowBefore;                    // send the same lines again
+    if (telemetryRow == 0) snapshotAt = 0;
+    telemetryFails++;
+    telemetryInterval = 1000;                    // do not hammer a failing link
     if (now - telemetryLastError >= 5000) {
       telemetryLastError = now;
-      Serial.println("BT: notification failed; check phone subscription");
+      Serial.println("BT: sending to the phone failed");
     }
   }
 }

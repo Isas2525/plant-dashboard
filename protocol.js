@@ -3,7 +3,10 @@
      role=sensor : soil + SCD40 values, scd/sd/rtc/up, then audio=none
      role=sound  : 4 mic levels, sd/rtc/up, insect/insect_pct/maybe/buzz, then audio=...
    A snapshot without role= comes from the older one-board firmware (all values).
-   Status and insect lines are optional so older firmware still decodes. */
+   Status and insect lines are optional so older firmware still decodes.
+   Between snapshots the sound board (firmware v18+) sends fast lines, passed to onLive at once:
+     m=-40,-52,-61,-35   mic levels, about 12 times a second
+     i=KO,91 | i=?TK+TO,60 (not sure) | i=!MQ,0 (wing beat) | i=wait,0 | i=off,0 */
 (function(root){
   const sensorFields=['soil_pct','soil_V','soil_raw','temp_C','rh_pct','co2_ppm'];
   const soundFields=['micA_dBFS','micB_dBFS','micC_dBFS','micD_dBFS'];
@@ -14,8 +17,20 @@
   // sound / insect codes sent by the board (InsectAI.h insectCodes) + 'maybe' (not sure: see maybe=)
   const insectCodes=['BG','KO','AO','HA','FL','KT','SE','AB','KU','TK','NI','HI','MI','KN','KG',
     'TO','SH','SZ','MO','KM','TN','MB','HR','KB','AP','KZ','TT','SM','BI','FR','HV','MA','RW','maybe','wait','off'];
+  function parseLive(key,value){
+    if(key==='m'){
+      const v=value.split(',');
+      return v.length===4&&v.every(x=>/^-?\d+$/.test(x))?Object.fromEntries(soundFields.map((f,i)=>[f,Number(v[i])])):null;
+    }
+    const m=/^([?!]?)([A-Za-z+]+),(\d+)$/.exec(value);if(!m)return null;
+    const pct=Number(m[3]),base={maybe:[],buzz:'none',insect_pct:pct};
+    if(m[1]==='!')return m[2]==='MQ'||m[2]==='HF'?{...base,insect:'BG',buzz:m[2]}:null;
+    if(m[1]==='?'){const c=m[2].split('+').filter(x=>insectCodes.includes(x));return c.length?{...base,insect:'maybe',maybe:c}:null;}
+    if(!insectCodes.includes(m[2]))return null;
+    return m[2]==='off'?{...base,insect:'off',buzz:'off',insect_pct:null}:{...base,insect:m[2]};
+  }
   class SnapshotDecoder{
-    constructor(onSample){this.onSample=onSample;this.reset();}
+    constructor(onSample,onLive){this.onSample=onSample;this.onLive=onLive||null;this.reset();}
     reset(){this.buffer='';this.pending=null;this.started=0;}
     feed(text,now=Date.now()){
       if(this.pending&&now-this.started>15000)this.pending=null;
@@ -29,6 +44,7 @@
         if(key==='sample'){
           this.pending=/^\d+$/.test(value)?{sample:Number(value)}:null;this.started=now;continue;
         }
+        if(key==='m'||key==='i'){const live=parseLive(key,value);if(live&&this.onLive)this.onLive(live,now);continue;}
         if(!this.pending)continue;
         if(key==='role'){
           if(value==='sensor'||value==='sound')this.pending.role=value;else this.pending=null;

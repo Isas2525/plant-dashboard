@@ -11,26 +11,24 @@ import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothStatusCodes;
-import android.bluetooth.le.BluetoothLeScanner;
-import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanRecord;
-import android.bluetooth.le.ScanResult;
-import android.bluetooth.le.ScanSettings;
 import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * Finds one Spresense board by its Bluetooth name (PLANT-SOUND or PLANT-SENSOR;
- * the app runs one BleManager per board), connects, and turns on notifications for
- * characteristic 0x4A02 in service 0x3802 (BluetoothMonitor.h). Every notification
- * is one "key=value\n" text line; it is handed to the listener unchanged and the
- * dashboard's protocol.js puts the lines back together into readings.
+ * One board's Bluetooth link: connects to a device that BoardConnector found, turns on
+ * notifications for characteristic 0x4A02 in service 0x3802 (BluetoothMonitor.h) and hands
+ * every packet to the listener unchanged; the dashboard's protocol.js decodes them.
+ *
+ * While connected it writes the notification switch again every 2 s. That is the heartbeat
+ * the board watches: when it stops, the board shows "not connected" and frees the link.
  *
  * All Listener calls happen on the main thread. Permissions and "Bluetooth is on"
  * are checked by MainActivity before any method here is called.
@@ -39,8 +37,11 @@ import java.util.UUID;
 final class BleManager {
 
     interface Listener {
-        /** state: scanning | connecting | connected | disconnected | error */
-        void onStatus(String state, String message, String name);
+        /**
+         * state: scanning | connecting | connected | disconnected | error
+         * code (may be null): notFound | pairing | noService | scanFailed | scanWait
+         */
+        void onStatus(String state, String code, String message, String name);
 
         void onData(String text);
 
@@ -55,10 +56,14 @@ final class BleManager {
     static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
 
     private static final String TAG = "PlantBle";
-    private static final long SCAN_TIMEOUT_MS = 12000;
     private static final int GATT_ERROR_133 = 133;      // Android's generic "connection failed"
     private static final int MAX_GATT_133_RETRIES = 2;
     private static final long RSSI_INTERVAL_MS = 2000;
+    static final long BEAT_INTERVAL_MS = 2000;           // the board gives up after 8 s without one
+    static final long CONNECT_TIMEOUT_MS = 12000;        // Android itself waits 30 s
+    static final long LAST_TRY_TIMEOUT_MS = 8000;
+    static final long SILENCE_MS = 15000;                // both boards send every second
+    static final long CLOSE_WAIT_MS = 1500;
 
     private final Context context;
     private final Listener listener;
@@ -68,28 +73,38 @@ final class BleManager {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BluetoothAdapter adapter;
 
-    private BluetoothLeScanner scanner;
-    private boolean scanning;
+    private final BluetoothManager manager;
+    private final boolean fast;         // ask Android for a short connection interval
+    private final String otherAddress;  // the other board's fixed address, never ours
+
     private BluetoothDevice device;     // remembered for reconnects
     private BluetoothGatt gatt;
+    private BluetoothGatt closing;      // old link: disconnect sent, waiting for Android to confirm
+    private boolean connectWhenClosed;
     private boolean userClosed;
     private boolean ready;              // notifications are on
-    private int gattRetries;
+    private boolean lastTry;            // connecting blind to a board no scan has seen
+    private int gattRetries, pairingFails;
+    private boolean subscribing;
+    private long lastDataAt;
+    private BluetoothGattDescriptor beatDescriptor;
 
     /**
      * firstAddressByte: the board's fixed address is {firstAddressByte, 84, 06, 14, AB, CD}
      * (BluetoothMonitor.h): 0x20 = sound board (and the old one-board firmware), 0x21 = sensor board.
      */
-    BleManager(Context context, Listener listener, String deviceName, boolean acceptLegacy, int firstAddressByte) {
+    BleManager(Context context, Listener listener, String deviceName, boolean acceptLegacy, int firstAddressByte, boolean fast) {
         this.context = context.getApplicationContext();
         this.listener = listener;
         this.deviceName = deviceName;
         this.acceptLegacy = acceptLegacy;
         String b = String.format("%02X", firstAddressByte & 0xFF);
+        this.fast = fast;
+        this.otherAddress = "CD:AB:14:06:84:" + (firstAddressByte == 0x20 ? "21" : "20");
         this.address = b + ":84:06:14:AB:CD";          // as written in the sketch
         this.addressReversed = "CD:AB:14:06:84:" + b;  // as Android usually shows it (LSB first on air)
-        BluetoothManager bm = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
-        adapter = bm != null ? bm.getAdapter() : null;
+        manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
+        adapter = manager != null ? manager.getAdapter() : null;
     }
 
     boolean isSupported() {
@@ -100,41 +115,69 @@ final class BleManager {
         return adapter != null && adapter.isEnabled();
     }
 
-    /** Fresh search for the board, then connect. */
-    void scanAndConnect() {
-        stopScan();
-        closeGatt();
-        userClosed = false;
-        device = null;
-        gattRetries = 0;
-        scanner = adapter.getBluetoothLeScanner();
-        if (scanner == null) {
-            status("error", "Bluetooth is off. Turn it on and tap Connect devices.", null);
-            return;
+    /**
+     * Is this device our board? The fixed address decides; the name only counts for other
+     * addresses, because Android may still show a cached old name.
+     */
+    boolean matches(String addr, String name) {
+        if (addr != null) {
+            if (addr.equalsIgnoreCase(address) || addr.equalsIgnoreCase(addressReversed)) return true;
+            if (addr.equalsIgnoreCase(otherAddress)) return false;
         }
-        ScanSettings settings = new ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                .build();
-        scanning = true;
-        status("scanning", null, null);
-        // No hardware filter: some phones drop name filters when the name is only in
-        // the scan response. Results are checked in isOurBoard() instead.
-        scanner.startScan(null, settings, scanCallback);
-        main.postDelayed(scanTimeout, SCAN_TIMEOUT_MS);
+        return deviceName.equals(name) || (acceptLegacy && LEGACY_NAME.equals(name));
     }
 
-    /** Connect straight to a board the user picked from the list (no name check). */
-    void connectAddress(String addr) {
-        stopScan();
-        closeGatt();
+    /** Our board, when this phone still holds a link to it. It then does not show up in scans. */
+    BluetoothDevice heldDevice() {
+        if (manager == null) return null;
+        for (BluetoothDevice d : manager.getConnectedDevices(BluetoothProfile.GATT)) {
+            if (matches(d.getAddress(), d.getName())) return d;
+        }
+        return null;
+    }
+
+    /** A device to try when no scan has seen the board: paired before, or its fixed address. */
+    BluetoothDevice unseenDevice() {
+        Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+        if (bonded != null) {
+            for (BluetoothDevice d : bonded) if (matches(d.getAddress(), d.getName())) return d;
+        }
+        // The boards use a "random" type address. The older getRemoteDevice() assumes
+        // "public" and can never reach them, so this needs Android 13.
+        if (Build.VERSION.SDK_INT >= 33) {
+            return adapter.getRemoteLeDevice(addressReversed, BluetoothDevice.ADDRESS_TYPE_RANDOM);
+        }
+        return null;
+    }
+
+    boolean isConnected() {
+        return ready;
+    }
+
+    boolean isBusy() {
+        return gatt != null;
+    }
+
+    boolean hasDevice() {
+        return device != null;
+    }
+
+    /** Connect to a device from a scan (or one the phone already holds). */
+    void connectDevice(BluetoothDevice d) {
+        begin(d, false);
+    }
+
+    /** One blind attempt; when it fails the board is reported as "not found". */
+    void tryUnseen(BluetoothDevice d) {
+        begin(d, true);
+    }
+
+    private void begin(BluetoothDevice d, boolean last) {
         userClosed = false;
         gattRetries = 0;
-        try {
-            device = adapter.getRemoteDevice(addr);
-        } catch (IllegalArgumentException e) {
-            status("error", "Bad Bluetooth address " + addr, null);
-            return;
-        }
+        pairingFails = 0;
+        lastTry = last;
+        device = d;
         connectGatt();
     }
 
@@ -147,80 +190,21 @@ final class BleManager {
     void reconnect() {
         userClosed = false;
         gattRetries = 0;
-        if (device == null) {
-            scanAndConnect();
-        } else {
-            connectGatt();
-        }
+        lastTry = false;
+        connectGatt();
     }
 
     /** User pressed Disconnect, or the app is closing. */
     void disconnect() {
         userClosed = true;
-        stopScan();
+        connectWhenClosed = false;
         closeGatt();
     }
 
-    // ------------------------------------------------------------------ scanning
-
-    private final Runnable scanTimeout = new Runnable() {
-        @Override
-        public void run() {
-            if (!scanning) return;
-            stopScan();
-            status("error", deviceName + " was not found. Check the board is on, close nRF Connect "
-                    + "(each board accepts only one connection), then tap Connect devices again.", null);
-        }
-    };
-
-    private final ScanCallback scanCallback = new ScanCallback() {
-        @Override
-        public void onScanResult(int callbackType, ScanResult result) {
-            if (!scanning || !isOurBoard(result)) return;
-            stopScan();
-            device = result.getDevice();
-            Log.i(TAG, "Found " + device.getAddress() + ", rssi " + result.getRssi());
-            main.post(new Runnable() {
-                @Override
-                public void run() {
-                    connectGatt();
-                }
-            });
-        }
-
-        @Override
-        public void onScanFailed(int errorCode) {
-            scanning = false;
-            main.removeCallbacks(scanTimeout);
-            status("error", "Bluetooth scan failed (code " + errorCode
-                    + "). Turn Bluetooth off and on, then try again.", null);
-        }
-    };
-
-    /**
-     * Both boards use the same service, so the fixed address (or else the name) tells them
-     * apart. The address works even when the board's name is not in its advertising
-     * packet, or Android still shows a cached old name for that address.
-     */
-    private boolean isOurBoard(ScanResult r) {
-        String addr = r.getDevice().getAddress();
-        if (addr != null && (addr.equalsIgnoreCase(address) || addr.equalsIgnoreCase(addressReversed))) return true;
-        ScanRecord rec = r.getScanRecord();
-        String name = rec != null ? rec.getDeviceName() : null;
-        if (name == null) name = r.getDevice().getName();
-        if (name == null) return false;
-        return deviceName.equals(name) || (acceptLegacy && LEGACY_NAME.equals(name));
-    }
-
-    private void stopScan() {
-        main.removeCallbacks(scanTimeout);
-        if (!scanning) return;
-        scanning = false;
-        try {
-            if (scanner != null && adapter.isEnabled()) scanner.stopScan(scanCallback);
-        } catch (RuntimeException e) {   // Bluetooth switched off mid-scan
-            Log.w(TAG, "stopScan", e);
-        }
+    /** Bluetooth was switched off: nothing will confirm a disconnect any more. */
+    void bluetoothOff() {
+        disconnect();
+        finishClose();
     }
 
     // ------------------------------------------------------------------ GATT
@@ -228,20 +212,65 @@ final class BleManager {
     private void connectGatt() {
         if (device == null || userClosed) return;
         closeGatt();
-        status("connecting", null, null);
-        gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
-        if (gatt == null) status("disconnected", "Could not start the connection.", null);
+        status("connecting", null, null, null);
+        if (closing != null) {          // let the old link end first, or Android mixes them up
+            connectWhenClosed = true;
+            return;
+        }
+        openGatt();
     }
 
+    private void openGatt() {
+        connectWhenClosed = false;
+        if (device == null || userClosed) return;
+        subscribing = false;
+        gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+        if (gatt == null) {
+            status("disconnected", null, "Could not start the connection.", null);
+            return;
+        }
+        main.postDelayed(connectTimeout, lastTry ? LAST_TRY_TIMEOUT_MS : CONNECT_TIMEOUT_MS);
+    }
+
+    private final Runnable connectTimeout = new Runnable() {
+        @Override
+        public void run() {
+            if (gatt != null && !ready) fail(gatt, "No answer from " + deviceName + ".");
+        }
+    };
+
+    /**
+     * Ends the link properly: close() only after Android confirms the disconnect. Closing at
+     * once can leave the radio link up, and then the board keeps showing "connected" and no
+     * scan can find it.
+     */
     private void closeGatt() {
         ready = false;
+        beatDescriptor = null;
         main.removeCallbacks(rssiPoll);
-        if (gatt != null) {
-            BluetoothGatt g = gatt;
-            gatt = null;
-            g.disconnect();
-            g.close();
+        main.removeCallbacks(beat);
+        main.removeCallbacks(connectTimeout);
+        if (gatt == null) return;
+        finishClose();                  // at most one old link at a time
+        closing = gatt;
+        gatt = null;
+        closing.disconnect();
+        main.postDelayed(closeTimeout, CLOSE_WAIT_MS);
+    }
+
+    private final Runnable closeTimeout = new Runnable() {
+        @Override
+        public void run() {
+            finishClose();
         }
+    };
+
+    private void finishClose() {
+        main.removeCallbacks(closeTimeout);
+        if (closing == null) return;
+        closing.close();
+        closing = null;
+        if (connectWhenClosed) openGatt();
     }
 
     /** Give up on this link; the dashboard decides whether to call reconnect(). */
@@ -249,7 +278,24 @@ final class BleManager {
         Log.w(TAG, why);
         if (g != gatt) return;
         closeGatt();
-        if (!userClosed) status("disconnected", why, null);
+        reportLost(why);
+    }
+
+    private void reportLost(String why) {
+        if (userClosed) return;
+        if (lastTry) {
+            device = null;
+            status("error", "notFound", deviceName + " was not found.", null);
+        } else {
+            status("disconnected", null, why, null);
+        }
+    }
+
+    /** The phone and the board no longer agree on their pairing keys. */
+    private void pairingProblem(int st) {
+        userClosed = true;
+        closeGatt();
+        status("error", "pairing", "Pairing with " + deviceName + " failed (status " + st + ").", null);
     }
 
     private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
@@ -278,12 +324,12 @@ final class BleManager {
             main.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (g != gatt || !CCCD_UUID.equals(d.getUuid())) return;
+                    if (g != gatt || ready || !CCCD_UUID.equals(d.getUuid())) return;   // ready: a heartbeat
                     if (st == BluetoothGatt.GATT_SUCCESS) {
-                        ready = true;
-                        gattRetries = 0;
-                        status("connected", null, deviceName());
-                        startRssiPolling();
+                        beatDescriptor = d;
+                        nowReady(g);
+                    } else if (st == 5 || st == 8 || st == 15 || st == 137) {   // authentication / encryption
+                        pairingProblem(st);
                     } else {
                         fail(g, "Could not turn on notifications (status " + st + ").");
                     }
@@ -319,6 +365,10 @@ final class BleManager {
     };
 
     private void handleConnectionState(final BluetoothGatt g, int st, int newState) {
+        if (g == closing) {
+            if (newState == BluetoothProfile.STATE_DISCONNECTED) finishClose();
+            return;
+        }
         if (g != gatt) return;   // callback from a link we already closed
         if (newState == BluetoothProfile.STATE_CONNECTED) {
             if (st != BluetoothGatt.GATT_SUCCESS) {
@@ -335,9 +385,14 @@ final class BleManager {
             return;
         }
         if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-            boolean wasReady = ready;
+            boolean wasReady = ready, wasSubscribing = subscribing;
             closeGatt();
+            finishClose();       // already disconnected: nothing to wait for
             if (userClosed) return;
+            if (!wasReady && wasSubscribing && ++pairingFails >= 2) {   // thrown out while pairing, twice
+                pairingProblem(st);
+                return;
+            }
             if (!wasReady && st == GATT_ERROR_133 && gattRetries < MAX_GATT_133_RETRIES) {
                 gattRetries++;
                 Log.w(TAG, "GATT 133 while connecting, retry " + gattRetries);
@@ -349,7 +404,7 @@ final class BleManager {
                 }, 600);
                 return;
             }
-            status("disconnected", "Link lost (status " + st + ").", null);
+            reportLost("Link lost (status " + st + ").");
         }
     }
 
@@ -365,7 +420,7 @@ final class BleManager {
             // Not a link problem, so retrying would not help.
             userClosed = true;
             closeGatt();
-            status("error", "Connected, but the sensor service 0x3802 is missing. "
+            status("error", "noService", "Connected, but the sensor service 0x3802 is missing. "
                     + "Is the Bluetooth sketch running on the board?", null);
             return;
         }
@@ -375,19 +430,49 @@ final class BleManager {
         }
         BluetoothGattDescriptor cccd = ch.getDescriptor(CCCD_UUID);
         if (cccd == null) {
-            ready = true;   // nothing to write; notifications may already flow
-            status("connected", null, deviceName());
-            startRssiPolling();
+            nowReady(g);    // nothing to write; notifications may already flow
             return;
         }
-        boolean started;
-        if (Build.VERSION.SDK_INT >= 33) {
-            started = g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                    == BluetoothStatusCodes.SUCCESS;
-        } else {
-            started = writeDescriptorLegacy(g, cccd);
+        subscribing = true;
+        if (!writeOn(g, cccd)) fail(g, "Could not write the notification setting.");
+    }
+
+    private void nowReady(BluetoothGatt g) {
+        ready = true;
+        lastTry = false;
+        gattRetries = 0;
+        pairingFails = 0;
+        main.removeCallbacks(connectTimeout);
+        lastDataAt = SystemClock.elapsedRealtime();
+        if (fast) g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH);
+        status("connected", null, null, deviceName());
+        main.removeCallbacks(rssiPoll);
+        main.postDelayed(rssiPoll, 300);
+        main.removeCallbacks(beat);
+        main.postDelayed(beat, BEAT_INTERVAL_MS / 2);    // between two signal readings
+    }
+
+    // ------------------------------------------------------------------ heartbeat
+
+    private final Runnable beat = new Runnable() {
+        @Override
+        public void run() {
+            if (!ready || gatt == null) return;
+            if (SystemClock.elapsedRealtime() - lastDataAt > SILENCE_MS) {
+                fail(gatt, "No data for " + SILENCE_MS / 1000 + " s.");
+                return;
+            }
+            boolean sent = beatDescriptor == null || writeOn(gatt, beatDescriptor);
+            main.postDelayed(this, sent ? BEAT_INTERVAL_MS : 300);   // busy: try again soon
         }
-        if (!started) fail(g, "Could not write the notification setting.");
+    };
+
+    private static boolean writeOn(BluetoothGatt g, BluetoothGattDescriptor d) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return g.writeDescriptor(d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                    == BluetoothStatusCodes.SUCCESS;
+        }
+        return writeDescriptorLegacy(g, d);
     }
 
     @SuppressWarnings("deprecation")
@@ -402,7 +487,9 @@ final class BleManager {
         main.post(new Runnable() {
             @Override
             public void run() {
-                if (ready && g == gatt) listener.onData(text);
+                if (g != gatt) return;
+                lastDataAt = SystemClock.elapsedRealtime();
+                if (ready) listener.onData(text);
             }
         });
     }
@@ -418,26 +505,12 @@ final class BleManager {
         }
     };
 
-    private void startRssiPolling() {
-        main.removeCallbacks(rssiPoll);
-        main.post(rssiPoll);
-    }
-
     private String deviceName() {
         String n = device != null ? device.getName() : null;
         return n != null ? n : deviceName;
     }
 
-    private void status(final String state, final String message, final String name) {
-        if (Looper.myLooper() == main.getLooper()) {
-            listener.onStatus(state, message, name);
-        } else {
-            main.post(new Runnable() {
-                @Override
-                public void run() {
-                    listener.onStatus(state, message, name);
-                }
-            });
-        }
+    private void status(String state, String code, String message, String name) {
+        listener.onStatus(state, code, message, name);      // always on the main thread already
     }
 }

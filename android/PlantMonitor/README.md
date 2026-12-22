@@ -1,4 +1,4 @@
-# Plant Monitor 2.0 – offline Android app for the Spresense
+# Plant Monitor 2.2 – offline Android app for the Spresense
 
 The same dashboard as the web version (cards, history chart, mic meters, CSV export, and the
 on-board insect recognition: one name when the board is sure, or a 「…かもしれません」 list when not),
@@ -31,13 +31,27 @@ and no internet once it's installed.
 - **Page errors:** with the phone plugged in, open `chrome://inspect` in Chrome on the PC
   and click **inspect** under Plant Monitor (works in debug builds).
 
+## Version 2.2 (needs firmware v18 for the live mic view)
+
+- One shared search for both boards. Android gives apps no results after 5 searches in 30 s; the app
+  now counts them and waits instead of saying "not found".
+- A board that this phone still holds a link to (it is invisible to searches) is found and connected.
+- Disconnect waits for Android to confirm before closing, so the board is really free afterwards.
+- Heartbeat every 2 s; the board shows "not connected" and frees itself when it stops.
+- Mic levels about 12 times a second, a new insect result at once.
+- Reconnects 10 times (was 3), long enough for a board restart. Clear messages for pairing problems.
+
+If a board says "ペアリングエラー": phone Settings › Bluetooth › forget the PLANT board, then connect again.
+
 ## Files
 
 | Path | What it is |
 |---|---|
 | `app/src/main/assets/` | The dashboard (same files as the web version); `insect.js` = insect panel |
 | `app/src/main/java/.../MainActivity.java` | WebView, permissions, the bridge between the page and Bluetooth |
-| `app/src/main/java/.../BleManager.java` | Scan, connect, notifications, retries |
+| `app/src/main/java/.../BoardScanner.java` | The one shared Bluetooth search, with Android's limit |
+| `app/src/main/java/.../BoardConnector.java` | Decides how each board is found; the board list |
+| `app/src/main/java/.../BleManager.java` | One board's link: connect, heartbeat, clean close, retries |
 | `app/src/main/java/.../CsvSaver.java` | Saves exported CSV files |
 
 `app.js` works in both places: inside the app it uses the native bridge

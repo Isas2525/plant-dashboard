@@ -3,16 +3,8 @@ package com.isas.plantmonitor;
 import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
-import android.bluetooth.le.BluetoothLeScanner;
-import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanRecord;
-import android.bluetooth.le.ScanResult;
-import android.bluetooth.le.ScanSettings;
+import android.bluetooth.BluetoothManager;
 import android.content.SharedPreferences;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.ParcelUuid;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -35,6 +27,9 @@ import android.webkit.WebViewClient;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * Shows the dashboard (assets/index.html, the same files as the web version) in a
  * WebView and connects it to the Spresense through native Bluetooth, because
@@ -48,8 +43,8 @@ import org.json.JSONObject;
  *               window.AndroidBle.disconnectBoard(board) / disconnect() / reconnectBoard(board)
  *               window.AndroidBle.scanBoards() / stopScanBoards()  list nearby plant boards
  *               window.AndroidBle.saveCsv(name, text)
- * App -> page : window.__nativeBle({type:"status", board, state, message?, name?, address?})
- *               window.__nativeBle({type:"found", address, name, rssi})   from scanBoards()
+ * App -> page : window.__nativeBle({type:"status", board, state, code?, message?, name?, address?})
+ *               window.__nativeBle({type:"found", address, name, rssi, held})   from scanBoards()
  *               window.__nativeBle({type:"scanDone"})
  *               window.__nativeBle({type:"data", board, text})
  *               window.__nativeBle({type:"rssi", board, value})   signal strength, every ~2 s
@@ -67,10 +62,7 @@ public class MainActivity extends Activity {
     private boolean sensorConnected, soundConnected;
     private Runnable pendingAction;            // runs once Bluetooth is allowed and on
     private SharedPreferences prefs;          // the address the user picked for each board
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private BluetoothLeScanner listScanner;
-    private boolean listing;
-    private static final long LIST_SCAN_MS = 10000;
+    private BoardConnector connector;
 
     /** Forwards one board's Bluetooth events to the page, tagged with the board. */
     private final class BoardLink implements BleManager.Listener {
@@ -78,15 +70,15 @@ public class MainActivity extends Activity {
         BoardLink(String board) { this.board = board; }
 
         @Override
-        public void onStatus(String state, String message, String name) {
+        public void onStatus(String state, String code, String message, String name) {
             if ("sensor".equals(board)) sensorConnected = "connected".equals(state);
             else soundConnected = "connected".equals(state);
             setKeepScreenOn(sensorConnected || soundConnected);
             if ("connected".equals(state)) {
                 BleManager m = "sensor".equals(board) ? bleSensor : bleSound;
-                sendStatus(board, state, message, name, m.address());
+                sendStatus(board, state, code, message, name, m.address());
             } else {
-                sendStatus(board, state, message, name, null);
+                sendStatus(board, state, code, message, name, null);
             }
         }
 
@@ -119,8 +111,9 @@ public class MainActivity extends Activity {
     }
 
     private void disconnectAll() {
-        bleSensor.disconnect();
-        bleSound.disconnect();
+        connector.stopList();
+        connector.disconnect("sensor");
+        connector.disconnect("sound");
         sensorConnected = soundConnected = false;
     }
 
@@ -129,7 +122,8 @@ public class MainActivity extends Activity {
         public void onReceive(Context c, Intent i) {
             int s = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (s == BluetoothAdapter.STATE_OFF) {
-                disconnectAll();
+                connector.bluetoothOff();
+                sensorConnected = soundConnected = false;
                 sendStatus("all", "error", "Bluetooth was turned off. Turn it on and tap Connect devices.", null);
             }
         }
@@ -170,8 +164,13 @@ public class MainActivity extends Activity {
             }
         });
 
-        bleSensor = new BleManager(this, new BoardLink("sensor"), "PLANT-SENSOR", false, 0x21);
-        bleSound = new BleManager(this, new BoardLink("sound"), "PLANT-SOUND", true, 0x20);   // also finds the old one-board firmware
+        bleSensor = new BleManager(this, new BoardLink("sensor"), "PLANT-SENSOR", false, 0x21, false);
+        bleSound = new BleManager(this, new BoardLink("sound"), "PLANT-SOUND", true, 0x20, true);   // also finds the old one-board firmware
+        Map<String, BleManager> managers = new LinkedHashMap<>();
+        managers.put("sensor", bleSensor);
+        managers.put("sound", bleSound);
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        connector = new BoardConnector(bm != null ? bm.getAdapter() : null, managers, connectorEvents);
         prefs = getSharedPreferences("boards", MODE_PRIVATE);
         web.addJavascriptInterface(new Bridge(), "AndroidBle");
         web.loadUrl(START_URL);
@@ -182,9 +181,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         unregisterReceiver(bluetoothState);
-        stopListing();
         disconnectAll();
         web.destroy();
+        web = null;
         super.onDestroy();
     }
 
@@ -211,9 +210,8 @@ public class MainActivity extends Activity {
                     ensureReady(new Runnable() {
                         @Override
                         public void run() {
-                            stopListing();
                             prefs.edit().putString(board, address).apply();
-                            manager(board).connectAddress(address);
+                            connector.pick(board, address);
                         }
                     });
                 }
@@ -225,7 +223,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    manager(board).disconnect();
+                    connector.disconnect(board);
                     if ("sensor".equals(board)) sensorConnected = false; else soundConnected = false;
                     setKeepScreenOn(sensorConnected || soundConnected);
                 }
@@ -241,7 +239,7 @@ public class MainActivity extends Activity {
                     ensureReady(new Runnable() {
                         @Override
                         public void run() {
-                            startListing();
+                            connector.startList();
                         }
                     });
                 }
@@ -253,7 +251,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    stopListing();
+                    connector.stopList();
                 }
             });
         }
@@ -274,7 +272,7 @@ public class MainActivity extends Activity {
                         sendStatus("all", "error", "Bluetooth is off or its permission was removed. Tap Connect.", null);
                         return;
                     }
-                    manager(board).reconnect();
+                    connector.reconnect(board, prefs.getString(board, ""));
                 }
             });
         }
@@ -298,23 +296,49 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ connect flow
 
-    private BleManager manager(String board) {
-        return "sensor".equals(board) ? bleSensor : bleSound;
-    }
-
-    /** Both boards: the device picked before, otherwise search by address / name. */
+    /** Both boards, with one shared search. */
     private void startConnect() {
         ensureReady(new Runnable() {
             @Override
             public void run() {
-                for (String board : new String[]{"sensor", "sound"}) {
-                    String addr = prefs.getString(board, "");
-                    if (addr.isEmpty()) manager(board).scanAndConnect();
-                    else manager(board).connectAddress(addr);
-                }
+                for (String board : new String[]{"sensor", "sound"}) connector.connect(board, prefs.getString(board, ""));
             }
         });
     }
+
+    private final BoardConnector.Listener connectorEvents = new BoardConnector.Listener() {
+        @Override
+        public void onStatus(String board, String state, String code, String message) {
+            sendStatus(board, state, code, message, null, null);
+        }
+
+        @Override
+        public void onListed(String address, String name, Integer rssi, boolean held) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("type", "found");
+                o.put("address", address);
+                if (name != null) o.put("name", name);
+                if (rssi != null) o.put("rssi", rssi.intValue());
+                if (held) o.put("held", true);
+            } catch (JSONException e) {
+                return;
+            }
+            sendToPage(o);
+        }
+
+        @Override
+        public void onListDone(String code) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("type", "scanDone");
+                if (code != null) o.put("code", code);
+            } catch (JSONException e) {
+                return;
+            }
+            sendToPage(o);
+        }
+    };
 
     /** Runs action once permission is granted and Bluetooth is on (asks for both if needed). */
     private void ensureReady(Runnable action) {
@@ -339,78 +363,6 @@ public class MainActivity extends Activity {
             return;
         }
         action.run();
-    }
-
-    // ------------------------------------------------------------------ board list (picker)
-
-    private static final java.util.UUID SERVICE = BleManager.SERVICE_UUID;
-
-    private final ScanCallback listCallback = new ScanCallback() {
-        @Override
-        public void onScanResult(int callbackType, final ScanResult r) {
-            ScanRecord rec = r.getScanRecord();
-            String name = rec != null ? rec.getDeviceName() : null;
-            if (name == null) name = r.getDevice().getName();
-            boolean service = false;
-            if (rec != null && rec.getServiceUuids() != null) {
-                for (ParcelUuid u : rec.getServiceUuids()) if (SERVICE.equals(u.getUuid())) service = true;
-            }
-            boolean named = name != null && (name.startsWith("PLANT-") || name.equals(BleManager.LEGACY_NAME));
-            String addr = r.getDevice().getAddress();
-            boolean known = addr != null && addr.toUpperCase().contains("14:06:84") || addr != null && addr.toUpperCase().contains("84:06:14");
-            if (!service && !named && !known) return;
-            JSONObject o = new JSONObject();
-            try {
-                o.put("type", "found");
-                o.put("address", addr);
-                if (name != null) o.put("name", name);
-                o.put("rssi", r.getRssi());
-            } catch (JSONException e) {
-                return;
-            }
-            sendToPage(o);
-        }
-
-        @Override
-        public void onScanFailed(int errorCode) {
-            listing = false;
-            sendDone();
-        }
-    };
-
-    private final Runnable listTimeout = new Runnable() {
-        @Override
-        public void run() {
-            stopListing();
-        }
-    };
-
-    private void startListing() {
-        stopListing();
-        BluetoothAdapter adapter = ((android.bluetooth.BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE)).getAdapter();
-        listScanner = adapter != null ? adapter.getBluetoothLeScanner() : null;
-        if (listScanner == null) { sendDone(); return; }
-        listing = true;
-        listScanner.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), listCallback);
-        main.postDelayed(listTimeout, LIST_SCAN_MS);
-    }
-
-    private void stopListing() {
-        main.removeCallbacks(listTimeout);
-        if (!listing) return;
-        listing = false;
-        try {
-            if (listScanner != null) listScanner.stopScan(listCallback);
-        } catch (RuntimeException e) {
-            Log.w(TAG, "stop list scan", e);
-        }
-        sendDone();
-    }
-
-    private void sendDone() {
-        JSONObject o = new JSONObject();
-        try { o.put("type", "scanDone"); } catch (JSONException e) { return; }
-        sendToPage(o);
     }
 
     private static String[] neededPermissions() {
@@ -465,16 +417,17 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ app -> page
 
     private void sendStatus(String board, String state, String message, String name) {
-        sendStatus(board, state, message, name, null);
+        sendStatus(board, state, null, message, name, null);
     }
 
-    private void sendStatus(String board, String state, String message, String name, String address) {
+    private void sendStatus(String board, String state, String code, String message, String name, String address) {
         if ("error".equals(state) && "all".equals(board)) setKeepScreenOn(false);
         JSONObject o = new JSONObject();
         try {
             o.put("type", "status");
             o.put("board", board);
             o.put("state", state);
+            if (code != null) o.put("code", code);
             if (message != null) o.put("message", message);
             if (name != null) o.put("name", name);
             if (address != null) o.put("address", address);

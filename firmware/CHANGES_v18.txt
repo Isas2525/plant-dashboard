@@ -1,0 +1,23 @@
+v18 (2026-12-22) - upload to BOTH boards
+========================================
+Changed files: BluetoothMonitor.h and the .ino (about 10 lines). The insect AI,
+the sound code and the screen design are byte-for-byte the same as v17.
+
+FIXED
+- The screen said "connected" when the app was not. v17 only knew that some phone
+  had once switched the readings on. Now the app sends a small heartbeat every 2 s.
+  8 s without one, or 3 failed sends in a row = not connected: the icon goes grey,
+  the board ends the old link and can be found again.
+- After a disconnect the board asked for advertising at the same moment the Sony
+  SDK does it. It now waits 2 s and only checks.
+
+NEW
+- Tap the Bluetooth icon on the home screen to free the board.
+- Mic levels go out about 12 times a second (was once per 1.4 s). A new insect
+  result is sent at once. A full reading goes out every second.
+- On a slow link Bluetooth uses at most 1/4 of the time, so the mics and the AI
+  are not disturbed.
+
+NOTE
+- Apps without the heartbeat (app 2.1, nRF Connect, the web page) still work.
+  The board cannot check those; tap the icon if one of them blocks the board.

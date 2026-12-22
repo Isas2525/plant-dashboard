@@ -1,4 +1,4 @@
-/* Plant Monitor 2.0 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
+/* Plant Monitor 2.2 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
  * Sensor board : PLANT-SENSOR (soil, temperature, humidity, CO2)
  * Sound board  : PLANT-SOUND  (4 microphones, insect classifier)
  * Both         : service 0x3802, notify characteristic 0x4A02, one "key=value\n" line per notification.
@@ -14,7 +14,7 @@
   const BOARD_IDS = ['sensor', 'sound'];
   const LEGACY_NAME = 'SPR-PERIPHERAL';
   const SERVICE_UUID = 0x3802, CHAR_UUID = 0x4a02;
-  const STALE_MS = 6000, MAX_HISTORY = 4000, MAX_RECONNECTS = 3;
+  const STALE_MS = 6000, MAX_HISTORY = 7200, MAX_RECONNECTS = 10;
   const META = {
     soil_pct: { title: 'soil', unit: '%', digits: 1, color: '--soil' },
     temp_C: { title: 'temp', unit: '°C', digits: 1, color: '--temp' },
@@ -69,7 +69,7 @@
   for (const id of BOARD_IDS) {
     links[id] = { id, mode: 'idle', reconnects: 0, rssi: null, name: null, address: null, userClosed: false, msgKey: 'notConnected', msgVars: null,
       device: null, characteristic: null, latest: null, readings: 0, expected: 0, received: 0, lastSample: null, lastUp: null, decoder: null };
-    links[id].decoder = new SnapshotDecoder((s) => onSample(id, s));
+    links[id].decoder = new SnapshotDecoder((s) => onSample(id, s), (v) => onLive(id, v));
   }
   const textDecoder = new TextDecoder('utf-8');
 
@@ -97,7 +97,7 @@
     if (a && legacy) return legacy.time > a.time ? legacy : a;
     return a || legacy;
   }
-  const isFresh = (s) => !!s && (mode() === 'live' || mode() === 'demo') && Date.now() - s.time <= STALE_MS;
+  const isFresh = (s) => !!s && (mode() === 'live' || mode() === 'demo') && Date.now() - Math.max(s.time, s.liveAt || 0) <= STALE_MS;
   const boardName = (id) => t(BOARDS[id].key);
 
   /* ---------- incoming data ---------- */
@@ -138,6 +138,15 @@
     }
     render();
   }
+  // Fast lines between two full readings: mic levels (about 12 per second) and a new insect result.
+  let liveFrame = 0;
+  function onLive(board, v) {
+    const s = links[board].latest;
+    if (!s || links[board].mode !== 'live') return;     // wait for the first full reading
+    Object.assign(s, v); s.liveAt = Date.now();
+    if ('insect' in v) { noteInsect(Object.assign({}, s, { time: s.liveAt })); renderInsect(); return; }
+    if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; renderMics(soundSample()); });
+  }
   // Recently heard: a named sound (insect or other) is added when it changes, or after a minute.
   function noteInsect(s) {
     const c = s.insect;
@@ -156,13 +165,14 @@
   }
 
   /* ---------- Android app bridge ---------- */
+  const ERROR_HELP = { notFound: 'notFoundWhy', pairing: 'pairWhy', scanFailed: 'scanFailWhy', noService: 'wrongSketchWhy' };
   function onNativeEvent(ev) {
     if (!ev) return;
     const link = links[ev.board];
     if (ev.type === 'rssi') { if (link) link.rssi = Number.isFinite(ev.value) ? ev.value : null; renderStatus(); renderLinks(); return; }
     if (ev.type === 'data') { if (link && link.mode === 'live' && typeof ev.text === 'string') link.decoder.feed(ev.text); return; }
     if (ev.type === 'found') { pickerFound(ev); return; }
-    if (ev.type === 'scanDone') { pickerDone(); return; }
+    if (ev.type === 'scanDone') { pickerDone(ev.code); return; }
     if (!link) {
       if (ev.state === 'permission') setNotice('allowNearby');
       else if (ev.state === 'error') {
@@ -172,13 +182,19 @@
       renderLinks(); return;
     }
     switch (ev.state) {
-      case 'scanning': link.mode = 'connecting'; link.msgKey = 'searching'; setNotice('searchingBoth'); break;
+      case 'scanning':
+        link.mode = 'connecting';
+        if (ev.code === 'scanWait') { link.msgKey = 'scanWait'; link.msgVars = { s: ev.message }; setNotice('scanWaitWhy', { s: ev.message }); }
+        else { link.msgKey = 'searching'; setNotice('searchingBoth'); }
+        break;
       case 'connecting': link.mode = 'connecting'; link.msgKey = 'connecting'; break;
       case 'connected': if (ev.address) link.address = ev.address; onConnected(link, ev.name || BOARDS[link.id].name); break;
       case 'disconnected': onLinkLost(link); break;
       case 'error':
-        link.mode = 'idle'; link.rssi = null; link.msgKey = 'notFound';
-        addEvent(ev.message || t('notFound'), 'warn');
+        link.mode = 'idle'; link.rssi = null; link.reconnects = 0; link.decoder.reset();
+        link.msgKey = ev.code === 'pairing' ? 'pairShort' : ev.code === 'scanFailed' ? 'scanFailShort' : ev.code === 'noService' ? 'wrongSketch' : 'notFound';
+        if (ERROR_HELP[ev.code]) { setNotice(ERROR_HELP[ev.code], { b: boardName(link.id) }); addEvent(t(ERROR_HELP[ev.code], { b: boardName(link.id) }), 'warn'); }
+        else addEvent(ev.message || t('notFound'), 'warn');
         break;
     }
     resetButtons();      // every state change updates that board's button
@@ -279,18 +295,19 @@
   function pickerFound(ev) {
     if (!pickerBoard || !ev.address) return;
     const old = pickerItems.find((d) => d.address === ev.address);
-    if (old) { old.rssi = ev.rssi; if (ev.name) old.name = ev.name; }
-    else pickerItems.push({ address: ev.address, name: ev.name || null, rssi: ev.rssi });
+    if (old) { if (Number.isFinite(ev.rssi)) { old.rssi = ev.rssi; old.held = false; } if (ev.name) old.name = ev.name; }
+    else pickerItems.push({ address: ev.address, name: ev.name || null, rssi: ev.rssi, held: !!ev.held });
     drawPicker();
   }
-  function pickerDone() {
+  function pickerDone(code) {
     if (!pickerBoard) return;
+    if (code && code.startsWith('scanWait:')) { $('pickerHint').textContent = t('scanWaitWhy', { s: code.slice(9) }); return; }   // still busy
     $('pickerHint').classList.remove('busy');
-    $('pickerHint').textContent = pickerItems.length ? t('pickFound', { n: pickerItems.length, b: boardName(pickerBoard) }) : t('pickNone');
+    $('pickerHint').textContent = pickerItems.length ? t('pickFound', { n: pickerItems.length, b: boardName(pickerBoard) }) : t(code === 'scanFailed' ? 'scanFailWhy' : 'pickNone');
   }
   function drawPicker() {
     const ul = $('pickerList'), board = pickerBoard;
-    const items = pickerItems.slice().sort((x, y) => (guessBoard(y.name, y.address) === board) - (guessBoard(x.name, x.address) === board) || y.rssi - x.rssi);
+    const items = pickerItems.slice().sort((x, y) => (guessBoard(y.name, y.address) === board) - (guessBoard(x.name, x.address) === board) || (y.rssi || -100) - (x.rssi || -100));
     ul.textContent = '';
     for (const d of items) {
       const guess = guessBoard(d.name, d.address);
@@ -301,7 +318,7 @@
       const sig = signal(d.rssi);
       btn.innerHTML = '<span class="pn"><b></b><small></small></span><span class="bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:11px"></i></span>';
       btn.querySelector('b').textContent = d.name || t('noName');
-      btn.querySelector('small').textContent = d.address + (Number.isFinite(d.rssi) ? ' · ' + d.rssi + ' dBm' : '');
+      btn.querySelector('small').textContent = d.address + (Number.isFinite(d.rssi) ? ' · ' + d.rssi + ' dBm' : d.held ? ' · ' + t('heldByPhone') : '');
       btn.querySelectorAll('.bars i').forEach((el, i) => el.classList.toggle('on', !!sig && i < sig[0]));
       if (usedBy || guess === board) {
         const tag = document.createElement('span'); tag.className = 'tag' + (usedBy ? ' use' : '');
@@ -357,7 +374,8 @@
     if (link.reconnects < MAX_RECONNECTS) {
       link.reconnects++;
       link.mode = 'connecting'; link.msgKey = 'lostRetry'; link.msgVars = { n: link.reconnects, m: MAX_RECONNECTS };
-      setTimeout(() => retryLink(link), 1500 * link.reconnects);
+      const tryNo = link.reconnects;
+      setTimeout(() => { if (link.mode === 'connecting' && link.reconnects === tryNo) retryLink(link); }, Math.min(1500 * tryNo, 5000));
     } else {
       link.mode = 'idle'; link.msgKey = 'lostGiveUp';
       addEvent(t('aLost', { b: boardName(link.id), t: timeStr(Date.now()) }), 'bad');
@@ -754,7 +772,9 @@
       });
       lastRecentKey = key;
     }
-    // mics
+    renderMics(s);
+  }
+  function renderMics(s) {
     const live = s && s.audio && s.audio !== 'off' && s.audio !== 'fault';
     document.querySelectorAll('#meters i').forEach((m, i) => {
       const v = s ? s[MICS[i]] : null;
@@ -816,7 +836,7 @@
   window.addEventListener('beforeunload', (e) => { if (state.history.length && mode() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { updateClock(); renderStatus(); renderBanner(); renderLinks(); }, 1000);
 
-  $('version').textContent = 'Plant Monitor 2.1';
+  $('version').textContent = 'Plant Monitor 2.2';
   statusReady = true;
   applySettings();
   const problem = bluetoothProblem();

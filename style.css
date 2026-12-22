@@ -42,7 +42,7 @@ button, select { font: inherit; color: inherit; cursor: pointer; }
 /* moving colour clouds behind the glass */
 .bg { display: none; position: fixed; inset: -20%; z-index: 0; filter: blur(70px) saturate(140%); pointer-events: none; }
 .design-glass .bg { display: block; }
-.bg i { position: absolute; border-radius: 50%; opacity: .85; animation: drift 46s ease-in-out infinite alternate; }
+.bg i { position: absolute; border-radius: 50%; opacity: .85; animation: drift 46s steps(92) infinite alternate; }
 .bg i:nth-child(1) { width: 55vmax; height: 55vmax; left: -5%; top: -10%; }
 .bg i:nth-child(2) { width: 45vmax; height: 45vmax; right: -8%; top: 12%; animation-duration: 58s; animation-delay: -12s; }
 .bg i:nth-child(3) { width: 40vmax; height: 40vmax; left: 25%; bottom: -15%; animation-duration: 64s; animation-delay: -30s; }
@@ -181,7 +181,7 @@ button, select { font: inherit; color: inherit; cursor: pointer; }
 .mic-row { margin-top: 12px; }
 .mics { display: flex; gap: 10px; height: 54px; margin-top: 8px; }
 .mics i { flex: 1; border-radius: 10px; background: var(--surface2); position: relative; overflow: hidden; }
-.mics i::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h, 0%); border-radius: 10px; background: var(--hum); transition: height .25s ease-out; }
+.mics i::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h, 0%); border-radius: 10px; background: var(--hum); transition: height .09s linear; }
 
 /* ---------- status ---------- */
 .status-card { padding: 4px 14px; }

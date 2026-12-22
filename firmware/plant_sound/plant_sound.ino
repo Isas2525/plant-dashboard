@@ -1054,7 +1054,7 @@ static void homeLine(const String& text, int x, int y, int w, int h, uint8_t siz
 
 uint8_t phoneLinkState() {
   if (!telemetryReady || telemetryBle == nullptr) return 0;
-  return telemetryBle->is_ble_notify_enabled() ? 2 : 1;
+  return telemetryLinked() ? 2 : 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -1097,6 +1097,12 @@ void handleTap(int x, int y) {
     uiLang = uiLang == LANG_JA ? LANG_EN : LANG_JA;
     Serial.println(uiLang == LANG_JA ? "Language: Japanese" : "Language: English");
     showHome();
+    return;
+  }
+  // Bluetooth icon: let go of the phone (or tablet) that holds this board.
+  if (currentScreen == SCREEN_HOME && y < HOME_TOP && x >= TB_ICON_X + 40 && x < TB_ICON_X + 68) {
+    bluetoothRelease();
+    updateTopBar();
     return;
   }
   // BACK on the detail / SOUND screens: the pill lights up first.
