@@ -1,4 +1,4 @@
-# Plant Monitor 2.2 – offline Android app for the Spresense
+# Plant Monitor 2.3 – offline Android app for the Spresense
 
 The same dashboard as the web version (cards, history chart, mic meters, CSV export, and the
 on-board insect recognition: one name when the board is sure, or a 「…かもしれません」 list when not),
@@ -30,6 +30,10 @@ and no internet once it's installed.
 - **App errors:** in Android Studio open **Logcat** and filter for `PlantBle` or `PlantMonitor`.
 - **Page errors:** with the phone plugged in, open `chrome://inspect` in Chrome on the PC
   and click **inspect** under Plant Monitor (works in debug builds).
+
+## Version 2.3 (needs firmware v19)
+
+- Soil, CO2, temperature and humidity appear the moment the board has them (was once a second plus a 0.55 s animation).
 
 ## Version 2.2 (needs firmware v18 for the live mic view)
 

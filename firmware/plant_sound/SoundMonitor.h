@@ -265,7 +265,7 @@ static void serviceSound() {
       const float rms = sqrtf(variance > 0 ? variance : 0);
       const float db = rms > 1 ? 20.0f * log10f(rms / 32768.0f) : -90;
       blockDb[ch] = db;
-      soundDb[ch] = 0.7f * soundDb[ch] + 0.3f * db;
+      soundDb[ch] = 0.4f * soundDb[ch] + 0.6f * db;   // screen and phone only
     }
     buzzObserveLevels(blockDb, frames);
     const uint32_t t0 = micros();
@@ -530,7 +530,7 @@ static int soundBarCenter(uint8_t ch) { return SCREEN_W * (2 * ch + 1) / 8; }
 
 static void drawSoundLive(bool force) {
   if (currentScreen != SCREEN_SOUND) return;
-  if (!force && millis() - soundLastDraw < 200) return;
+  if (!force && millis() - soundLastDraw < 60) return;
   soundLastDraw = millis();
   const int barBottom = SOUND_BAR_TOP + SOUND_BAR_H;
   const char* micNames[] = {"MJA", "MJB", "MJC", "MJD"};

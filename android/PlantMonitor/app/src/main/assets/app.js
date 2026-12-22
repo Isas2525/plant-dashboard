@@ -1,4 +1,4 @@
-/* Plant Monitor 2.2 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
+/* Plant Monitor 2.3 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
  * Sensor board : PLANT-SENSOR (soil, temperature, humidity, CO2)
  * Sound board  : PLANT-SOUND  (4 microphones, insect classifier)
  * Both         : service 0x3802, notify characteristic 0x4A02, one "key=value\n" line per notification.
@@ -138,13 +138,15 @@
     }
     render();
   }
-  // Fast lines between two full readings: mic levels (about 12 per second) and a new insect result.
+  // Fast lines between two full readings: mic levels (about 12 per second), a new insect
+  // result, soil and CO2 / temperature / humidity the moment the board has them.
   let liveFrame = 0;
   function onLive(board, v) {
     const s = links[board].latest;
     if (!s || links[board].mode !== 'live') return;     // wait for the first full reading
     Object.assign(s, v); s.liveAt = Date.now();
     if ('insect' in v) { noteInsect(Object.assign({}, s, { time: s.liveAt })); renderInsect(); return; }
+    if ('soil_pct' in v || 'co2_ppm' in v) { renderValues(sensorSample()); renderBanner(); return; }
     if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; renderMics(soundSample()); });
   }
   // Recently heard: a named sound (insect or other) is added when it changes, or after a minute.
@@ -653,7 +655,7 @@
     const from = shown[key];
     shown[key] = target;
     if (!Number.isFinite(from) || reduceMotion || from === target) { el.textContent = fmt(target, d); return; }
-    const t0 = performance.now(), dur = 550;
+    const t0 = performance.now(), dur = 120;
     const step = (now) => {
       if (shown[key] !== target) return;                 // a newer value took over
       const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3);
@@ -751,7 +753,7 @@
     if (name !== lastInsectText) {     // fade to the new name
       lastInsectText = name;
       el.classList.add('fade');
-      setTimeout(() => { el.textContent = name; el.classList.remove('fade'); }, reduceMotion ? 0 : 160);
+      setTimeout(() => { el.textContent = name; el.classList.remove('fade'); }, reduceMotion ? 0 : 60);
     }
     el.style.color = color; el.classList.toggle('small', small);
     card.style.setProperty('--insect', level === 'ok' ? 'var(--ok)' : level === 'warn' ? 'var(--warn)' : 'var(--off)');
@@ -786,14 +788,16 @@
   }
 
   /* ---------- render ---------- */
-  function render() {
-    const a = sensorSample();
+  function renderValues(a) {
     for (const key in META) {
       countTo(key, a ? a[key] : null);
       const p = pill(key, a), el = $('p_' + key), card = document.querySelector('.card[data-key="' + key + '"]');
       el.textContent = p ? t(p[1]) : ''; el.dataset.level = p ? p[0] : 'off';
       card.dataset.level = p ? p[0] : 'off';
     }
+  }
+  function render() {
+    renderValues(sensorSample());
     renderSparks(); renderChart(); renderInsect(); renderBanner(); updateClock(); renderStatus();
     if (noticeKey) $('notice').textContent = t(noticeKey, noticeVars);
   }
@@ -836,7 +840,7 @@
   window.addEventListener('beforeunload', (e) => { if (state.history.length && mode() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { updateClock(); renderStatus(); renderBanner(); renderLinks(); }, 1000);
 
-  $('version').textContent = 'Plant Monitor 2.2';
+  $('version').textContent = 'Plant Monitor 2.3';
   statusReady = true;
   applySettings();
   const problem = bluetoothProblem();

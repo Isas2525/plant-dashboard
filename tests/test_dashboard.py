@@ -63,7 +63,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(250)
     mid = txt('#v_co2_ppm')
     pg.wait_for_timeout(700)
-    check('CO2 counts up smoothly to 1,300', mid not in ('772', '1,300') and txt('#v_co2_ppm') == '1,300', 'mid-way ' + mid + ', end ' + txt('#v_co2_ppm'))
+    check('CO2 goes to 1,300', txt('#v_co2_ppm') == '1,300', 'mid-way ' + mid + ', end ' + txt('#v_co2_ppm'))
     check('banner: ventilate first, +1 more (dry soil)', txt('#bannerTitle').startswith('換気してください') and 'ほか1件' in txt('#bannerTitle'), txt('#bannerTitle'))
     check('soil pill = 乾いている (under 30 %)', txt('#p_soil_pct') == '乾いている')
     pg.wait_for_timeout(300)
@@ -168,6 +168,14 @@ with sync_playwright() as p:
     # lost link: keeps trying, then stops when the user cancels
     pg.evaluate('__calls.length = 0'); ev({'type':'status','board':'sound','state':'disconnected'}); pg.wait_for_timeout(300); pg.click('#btnSound'); pg.wait_for_timeout(1800)
     check('cancel during reconnect stops the retries', 'reconnect:sound' not in pg.evaluate('__calls') and txt('#btnSound') == '接続', pg.evaluate('__calls'))
+    # ---- 2.3: sensor values the moment they are sent
+    pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(300); pg.click('#connect')
+    ev({'type':'status','board':'sensor','state':'connected','name':'PLANT-SENSOR','address':'CD:AB:14:06:84:21'}); feed('sensor', sensor(1)); pg.wait_for_timeout(500)
+    ms = pg.evaluate("""async () => { const wait=(line,id,want)=>new Promise(r=>{const t0=performance.now(); __nativeBle({type:'data',board:'sensor',text:line}); (function f(){ if(document.getElementById(id).textContent===want) r(Math.round(performance.now()-t0)); else if(performance.now()-t0>3000) r(9999); else setTimeout(f,5);})()});
+      return [await wait('e=1530,27.4,41.0\\n','v_co2_ppm','1,530'), await wait('s=22.5,432\\n','v_soil_pct','22.5')]; }""")
+    check('CO2 and soil show within 0.3 s of arriving', max(ms) <= 300, '%s ms' % ms)
+    check('all three SCD40 values and the pills follow at once', txt('#v_temp_C') == '27.4' and txt('#v_rh_pct') == '41.0' and txt('#p_soil_pct') == '乾いている' and txt('#bannerTitle').startswith('換気'), (txt('#v_temp_C'), txt('#v_rh_pct'), txt('#p_soil_pct'), txt('#bannerTitle')))
+    ev({'type':'data','board':'sensor','text':'e=NA,1,2\ns=5\n'}); check('broken fast lines are ignored', pg.evaluate('window.__plantDashboard.links.sensor.latest.co2_ppm') == 1530)
     # browser mode
     pg2 = ctx.new_page(); e2 = []; pg2.on('pageerror', lambda e: e2.append(str(e))); pg2.goto(ASSETS); pg2.wait_for_timeout(300)
     check('browser mode loads without errors', not e2, e2)

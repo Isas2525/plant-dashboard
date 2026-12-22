@@ -4,8 +4,10 @@
      role=sound  : 4 mic levels, sd/rtc/up, insect/insect_pct/maybe/buzz, then audio=...
    A snapshot without role= comes from the older one-board firmware (all values).
    Status and insect lines are optional so older firmware still decodes.
-   Between snapshots the sound board (firmware v18+) sends fast lines, passed to onLive at once:
+   Between snapshots the boards (firmware v18+) send fast lines, passed to onLive at once:
      m=-40,-52,-61,-35   mic levels, about 12 times a second
+     s=38.6,405          soil % and ADC value, when it changes (sensor board, v19+)
+     e=772,26.8,42.3     CO2, temperature, humidity, the moment they are measured (v19+)
      i=KO,91 | i=?TK+TO,60 (not sure) | i=!MQ,0 (wing beat) | i=wait,0 | i=off,0 */
 (function(root){
   const sensorFields=['soil_pct','soil_V','soil_raw','temp_C','rh_pct','co2_ppm'];
@@ -17,7 +19,12 @@
   // sound / insect codes sent by the board (InsectAI.h insectCodes) + 'maybe' (not sure: see maybe=)
   const insectCodes=['BG','KO','AO','HA','FL','KT','SE','AB','KU','TK','NI','HI','MI','KN','KG',
     'TO','SH','SZ','MO','KM','TN','MB','HR','KB','AP','KZ','TT','SM','BI','FR','HV','MA','RW','maybe','wait','off'];
+  const liveNumbers={s:['soil_pct','soil_raw'],e:['co2_ppm','temp_C','rh_pct']};
   function parseLive(key,value){
+    if(liveNumbers[key]){
+      const names=liveNumbers[key],v=value.split(',');
+      return v.length===names.length&&v.every(x=>/^-?\d+(\.\d+)?$/.test(x))?Object.fromEntries(names.map((f,i)=>[f,Number(v[i])])):null;
+    }
     if(key==='m'){
       const v=value.split(',');
       return v.length===4&&v.every(x=>/^-?\d+$/.test(x))?Object.fromEntries(soundFields.map((f,i)=>[f,Number(v[i])])):null;
@@ -44,7 +51,7 @@
         if(key==='sample'){
           this.pending=/^\d+$/.test(value)?{sample:Number(value)}:null;this.started=now;continue;
         }
-        if(key==='m'||key==='i'){const live=parseLive(key,value);if(live&&this.onLive)this.onLive(live,now);continue;}
+        if(key==='m'||key==='i'||key==='s'||key==='e'){const live=parseLive(key,value);if(live&&this.onLive)this.onLive(live,now);continue;}
         if(!this.pending)continue;
         if(key==='role'){
           if(value==='sensor'||value==='sound')this.pending.role=value;else this.pending=null;

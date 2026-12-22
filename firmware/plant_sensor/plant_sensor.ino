@@ -9,8 +9,8 @@
   Display: ILI9488 4.0" TFT (480x320, landscape) with XPT2046 touch.
            Driver: TFT_ILI9488.h (tab in this sketch). Leave the display's
            SDO/MISO pin unconnected; the touch T_OUT pin goes to D12.
-  Sensors: Capacitive soil moisture sensor on A0 (read every 250 ms; the
-           median of each 5 s is shown, which drops the short jumps the
+  Sensors: Capacitive soil moisture sensor on A0 (read every 25 ms; the
+           middle of the last 2 s is shown, which drops the short jumps the
            SCD40's measurement pulses put on A0)
            Sensirion SCD40 (Akizuki AE-SCD40-BO) on I2C, address 0x62
 
@@ -125,14 +125,17 @@ static_assert(SOIL_RAW_DRY > SOIL_RAW_WATER, "Dry ADC must exceed wet ADC");
 #define SCD40_CMD_READ_MEAS      0xEC05
 #define SCD40_CMD_WAKE_UP        0x36F6
 
-#define UI_REFRESH_MS        5000UL   // how often values on screen update
-#define SOIL_SAMPLE_MS        250UL   // A0 read interval between refreshes
-#define SOIL_MAX_SAMPLES        24    // UI_REFRESH_MS / SOIL_SAMPLE_MS plus slack
+#define UI_REFRESH_MS        5000UL   // graph and log.csv step
+#define UI_LIVE_MS             50UL   // values on screen follow the sensors this often
+#define SOIL_SAMPLE_MS         25UL   // A0 read interval
+#define SOIL_MAX_SAMPLES        80    // 2 s of reads: must stay well over twice the SCD40's 0.8 s disturbance
 #define RECORD_AFTER_MS     60000UL   // skip graph and log.csv during warmup
 #define SCD40_POWERUP_MS     1000UL   // SCD40 may ignore I2C for 1 s after power-on
 #define SCD40_WAKE_WAIT_MS     50UL   // wake_up takes up to 30 ms
 #define SCD40_RETRY_MS      10000UL   // re-probe interval when sensor is missing
 #define SCD40_POLL_MS        1000UL   // data-ready poll interval while running
+#define SCD40_QUIET_MS       4000UL   // it measures every 5 s: do not ask at all for this long after a value
+#define SCD40_DUE_POLL_MS     100UL   // then ask often, so a new value is read within 0.1 s
 #define SCD40_STOP_WAIT_MS    500UL   // wait after stop_periodic_measurement
 #define SCD40_IDLE_RESTART_MS 12000UL // no new measurement this long (2+ periods) -> stop + start
 #define SCD40_MAX_RESTARTS      3     // quick restarts without data -> full re-detect (bus clear)
@@ -184,9 +187,7 @@ struct Readings {
 
 Readings readings = {0, 0, false, 0.0f, 0.0f, 0};
 
-// A0 reads since the last refresh. Each SCD40 measurement disturbs A0 for
-// about 0.8 s of its 5 s cycle, so the median of reads spread over the 5 s
-// leaves those out.
+// The last 2 s of A0 reads (see soilMean()).
 int soilSamples[SOIL_MAX_SAMPLES];
 int soilSampleCount = 0;
 unsigned long soilLastSample = 0;
@@ -1176,33 +1177,53 @@ void serviceBackground() {
 // ---------------------------------------------------------------------------
 // Soil moisture
 // ---------------------------------------------------------------------------
+// A0 is read every 25 ms into a ring of the last 2 s. Each SCD40 measurement
+// disturbs A0 for about 0.8 s, so up to 32 of the 80 reads can be wrong, all to one
+// side. The value is the mean of the 12 reads in the middle of the sorted ring, which
+// are always good ones. A real change therefore shows after about 1 s, not 5.
+static uint8_t soilNext = 0;
+static float soilMean() {
+  static int16_t v[SOIL_MAX_SAMPLES];
+  const int n = soilSampleCount;
+  for (int i = 0; i < n; i++) {
+    int j = i - 1;
+    while (j >= 0 && v[j] > soilSamples[i]) { v[j + 1] = v[j]; j--; }
+    v[j + 1] = (int16_t)soilSamples[i];
+  }
+  const int half = n >= SOIL_MAX_SAMPLES ? 6 : 0;
+  int lo = n / 2 - half, hi = n / 2 + (half ? half : 1);
+  long sum = 0;
+  for (int i = lo; i < hi; i++) sum += v[i];
+  return (float)sum / (hi - lo);
+}
+static void soilAdd(int raw) {
+  soilSamples[soilNext] = raw;
+  soilNext = (soilNext + 1) % SOIL_MAX_SAMPLES;
+  if (soilSampleCount < SOIL_MAX_SAMPLES) soilSampleCount++;
+}
+// Sets the shown value. One ADC step is 0.58 %, so smaller changes are noise and wait
+// for the 5 s tick (exact).
+static void soilUpdate(bool exact) {
+  const float raw = soilMean();
+  const float pct = constrain(100.0f * (SOIL_RAW_DRY - raw) / (SOIL_RAW_DRY - SOIL_RAW_WATER), 0.0f, 100.0f);
+  if (!exact && fabsf(pct - readings.soilPct) < 0.7f) return;
+  readings.soilRaw = (int)lroundf(raw);
+  readings.soilPct = pct;
+}
 void sampleSoil() {
-  unsigned long now = millis();
+  const unsigned long now = millis();
   if (soilSampleCount > 0 && now - soilLastSample < SOIL_SAMPLE_MS) return;
-  soilLastSample = now;
-  if (soilSampleCount < SOIL_MAX_SAMPLES) soilSamples[soilSampleCount++] = analogRead(SOIL_PIN);
+  // keep the 25 ms pace even when drawing made this call late
+  soilLastSample = soilSampleCount && now - soilLastSample < 500 ? soilLastSample + SOIL_SAMPLE_MS : now;
+  soilAdd(analogRead(SOIL_PIN));
+  soilUpdate(false);
 }
 
-// Sets soilRaw to the median of the reads since the last call (one fresh
-// read if there are none) and starts a new set. Returns how many were used.
+// Exact value for the graph and the log. Returns how many reads were used.
 int readSoil() {
-  if (soilSampleCount == 0) soilSamples[soilSampleCount++] = analogRead(SOIL_PIN);
-  int n = soilSampleCount;
-  for (int i = 1; i < n; i++) {
-    int v = soilSamples[i];
-    int j = i - 1;
-    while (j >= 0 && soilSamples[j] > v) {
-      soilSamples[j + 1] = soilSamples[j];
-      j--;
-    }
-    soilSamples[j + 1] = v;
-  }
-  readings.soilRaw = (n % 2) ? soilSamples[n / 2]
-                             : (soilSamples[n / 2 - 1] + soilSamples[n / 2]) / 2;
-  soilSampleCount = 0;
-  float pct = 100.0f * (SOIL_RAW_DRY - readings.soilRaw) / (SOIL_RAW_DRY - SOIL_RAW_WATER);
-  readings.soilPct = constrain(pct, 0, 100);
-  return n;
+  if (soilSampleCount == 0) soilAdd(analogRead(SOIL_PIN));
+  soilUpdate(true);
+  return soilSampleCount;
 }
 
 // ---------------------------------------------------------------------------
@@ -1518,7 +1539,9 @@ void updateScd40() {
         scdSetState(SCD_STOPPING);
         return;
       }
-      if (now - scdLastPoll < SCD40_POLL_MS) return;
+      // Fewer questions on the I2C bus than one a second, and new values arrive sooner.
+      if (scdErrorCount == 0 && scdAnswering && since < SCD40_QUIET_MS) return;
+      if (now - scdLastPoll < (scdErrorCount == 0 && since < 8000UL ? SCD40_DUE_POLL_MS : SCD40_POLL_MS)) return;
       scdLastPoll = now;
 
       uint16_t ready;
@@ -2059,6 +2082,11 @@ void loop() {
   sampleSoil();
 
   unsigned long now = millis();
+  static unsigned long lastLive = 0;
+  if (now - lastLive >= UI_LIVE_MS) {          // redraws only what changed
+    lastLive = now;
+    refreshScreenValues();
+  }
   if (now - lastUiRefresh >= UI_REFRESH_MS) {
     lastUiRefresh = now;
     int n = readSoil();
@@ -2077,7 +2105,6 @@ void loop() {
       recordSample();
       logSample();
     }
-    refreshScreenValues();
   }
   serviceBluetooth();
   static unsigned long lastFrame = 0;

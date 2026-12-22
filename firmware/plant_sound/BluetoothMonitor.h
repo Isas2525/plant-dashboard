@@ -247,7 +247,24 @@ static bool telemetryFast(char* out) {
   return true;
 }
 #else
-static bool telemetryFast(char*) { return false; }
+// Fast lines from the sensor board, sent as soon as the value changes:
+//   s=38.6,405           soil % and ADC value (when it changes)
+//   e=772,26.8,42.3      CO2, temperature, humidity: the moment the SCD40 has measured
+static uint32_t telemetryEnvSent = 0;
+static float telemetrySoilSent = -1;
+static bool telemetryFast(char* out) {
+  static uint8_t turn = 0;
+  if (scdFresh() && scdLastData != telemetryEnvSent) {
+    telemetryEnvSent = scdLastData;
+    snprintf(out, 21, "e=%u,%.1f,%.1f\n", (unsigned)readings.co2, (double)readings.tempC, (double)readings.humidity);
+    return true;
+  }
+  if (++turn & 1) return false;                  // every other packet stays free for the full reading
+  if (readings.soilPct == telemetrySoilSent) return false;
+  telemetrySoilSent = readings.soilPct;
+  snprintf(out, 21, "s=%.1f,%d\n", (double)readings.soilPct, readings.soilRaw);
+  return true;
+}
 #endif
 
 static void serviceBluetooth() {

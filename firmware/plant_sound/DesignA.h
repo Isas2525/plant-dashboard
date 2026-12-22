@@ -69,7 +69,7 @@ struct PillAnim { uint32_t t0; uint16_t from, to; String text; bool active; };
 static PillAnim pillAnim[SENSOR_COUNT];
 static uint32_t sparkVersion[SENSOR_COUNT];
 static String msgDrawn; static uint32_t msgAt = 0; static uint16_t msgColor = COL_OK;
-static const uint16_t NUM_ANIM_MS = 450, NUM_STAGGER_MS = 150, PILL_ANIM_MS = 260, MSG_ANIM_MS = 300;
+static const uint16_t NUM_ANIM_MS = 120, PILL_ANIM_MS = 120, MSG_ANIM_MS = 120;
 
 static float sensorValue(SensorId id, bool& valid) {
   valid = id == SENSOR_SOIL || scdAvailable();
@@ -169,19 +169,18 @@ void drawSensorHome() {
   tft.endPage();
 }
 
-// New readings (every 5 s): start the count-up of each changed value, one
-// card after another, and fade pills / the message whose words changed.
+// Called 20 times a second. Soil follows the probe directly; the SCD40 values
+// (new every 5 s) glide for 0.12 s. Pills / the message fade when their words change.
 void sensorHomeNewValues() {
   const uint32_t now = millis();
-  int k = 0;
   for (int i = 0; i < SENSOR_COUNT; ++i) {
     bool valid; float v = sensorValue((SensorId)i, valid);
     NumAnim& a = numAnim[i];
-    if (!valid || !a.valid) {                                  // to / from "--": no glide
+    if (!valid || !a.valid || i == SENSOR_SOIL) {              // soil, or to / from "--": no glide
       a = {v, v, v, 0, false, valid};
       drawCardNumber(i, numberText((SensorId)i, v, valid), false);
     } else if (numberText((SensorId)i, v, true) != numberText((SensorId)i, a.to, true)) {
-      a.from = a.active ? a.shown : a.to; a.to = v; a.t0 = now + (k++) * NUM_STAGGER_MS; a.active = true;
+      a.from = a.active ? a.shown : a.to; a.to = v; a.t0 = now; a.active = true;
     }
     uint16_t pc; String pt = pillText((SensorId)i, pc);
     String key = pt + "/" + String(pc);
@@ -265,7 +264,7 @@ static String nameDrawn; static uint32_t nameFadeAt = 0; static String nameText;
 static int confShown = 0, confTarget = 0; static String confTextDrawn;
 static float micShown[4]; static int micDrawnH[4]; static uint16_t micDrawnC[4];
 static String micWordDrawn;
-static const uint16_t NAME_FADE_MS = 220, SLIDE_MS = 320;
+static const uint16_t NAME_FADE_MS = 100, SLIDE_MS = 320;
 
 // What the big card says right now: name, colour, line under it, bar (0..100 or -1).
 static void soundNow(String& name, uint16_t& color, String& sub, int& bar) {
