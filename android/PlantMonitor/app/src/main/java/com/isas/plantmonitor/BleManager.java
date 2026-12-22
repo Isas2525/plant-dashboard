@@ -64,6 +64,7 @@ final class BleManager {
     private final Listener listener;
     private final String deviceName;   // the one board this manager looks for
     private final boolean acceptLegacy;
+    private final String address, addressReversed;   // the board's fixed Bluetooth address
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BluetoothAdapter adapter;
 
@@ -75,11 +76,18 @@ final class BleManager {
     private boolean ready;              // notifications are on
     private int gattRetries;
 
-    BleManager(Context context, Listener listener, String deviceName, boolean acceptLegacy) {
+    /**
+     * firstAddressByte: the board's fixed address is {firstAddressByte, 84, 06, 14, AB, CD}
+     * (BluetoothMonitor.h): 0x20 = sound board (and the old one-board firmware), 0x21 = sensor board.
+     */
+    BleManager(Context context, Listener listener, String deviceName, boolean acceptLegacy, int firstAddressByte) {
         this.context = context.getApplicationContext();
         this.listener = listener;
         this.deviceName = deviceName;
         this.acceptLegacy = acceptLegacy;
+        String b = String.format("%02X", firstAddressByte & 0xFF);
+        this.address = b + ":84:06:14:AB:CD";          // as written in the sketch
+        this.addressReversed = "CD:AB:14:06:84:" + b;  // as Android usually shows it (LSB first on air)
         BluetoothManager bm = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
         adapter = bm != null ? bm.getAdapter() : null;
     }
@@ -169,8 +177,14 @@ final class BleManager {
         }
     };
 
-    /** Both boards use the same service, so only the name tells them apart. */
+    /**
+     * Both boards use the same service, so the fixed address (or else the name) tells them
+     * apart. The address works even when the board's name is not in its advertising
+     * packet, or Android still shows a cached old name for that address.
+     */
     private boolean isOurBoard(ScanResult r) {
+        String addr = r.getDevice().getAddress();
+        if (addr != null && (addr.equalsIgnoreCase(address) || addr.equalsIgnoreCase(addressReversed))) return true;
         ScanRecord rec = r.getScanRecord();
         String name = rec != null ? rec.getDeviceName() : null;
         if (name == null) name = r.getDevice().getName();

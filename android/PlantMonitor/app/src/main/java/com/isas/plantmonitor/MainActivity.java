@@ -144,8 +144,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        bleSensor = new BleManager(this, new BoardLink("sensor"), "PLANT-SENSOR", false);
-        bleSound = new BleManager(this, new BoardLink("sound"), "PLANT-SOUND", true);   // also finds the old one-board firmware
+        bleSensor = new BleManager(this, new BoardLink("sensor"), "PLANT-SENSOR", false, 0x21);
+        bleSound = new BleManager(this, new BoardLink("sound"), "PLANT-SOUND", true, 0x20);   // also finds the old one-board firmware
         web.addJavascriptInterface(new Bridge(), "AndroidBle");
         web.loadUrl(START_URL);
 
