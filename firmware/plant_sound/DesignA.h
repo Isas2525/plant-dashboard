@@ -56,7 +56,10 @@ static String homeMessage(uint16_t& color) {
   if (!sdReady) add("No SD card - nothing is saved", "SDカードがありません・記録されません", COL_BAD);
   color = fc;
   if (!n) return TR("All good - no need to water", "すべて正常 ・ 水やりは不要です");
-  if (n > 1) first += String(TR("  (+", "（ほか")) + String(n - 1) + TR(")", "件）");
+  if (n > 1) {                                                 // "+2 more", when there is room
+    const String more = first + String(TR("  (+", "（ほか")) + String(n - 1) + TR(")", "件）");
+    if (canvasTextWidth(more.c_str(), 20) <= 414) first = more;
+  }
   return first;
 }
 
@@ -94,7 +97,7 @@ static void drawCardNumber(int i, const String& txt, bool force) {
   const int rx = x + 14, ry = y + 32, rw = 172, rh = 38;
   canvasClear(rw, rh, COL_CARD);
   const int w = canvasNumber(txt.c_str(), 4, 36, COL_TEXT);
-  if (txt != "--") canvasText(SENSOR_UNIT(i), 4 + w + 6, 14, 20, COL_LABEL);
+  if (txt != "--") canvasText(SENSOR_UNIT(i), 4 + w + 5, 17, 20, COL_LABEL);
   canvasPush(rx, ry, rw, rh);
 }
 static void drawPill(int i, const String& text, uint16_t color) {
@@ -103,8 +106,8 @@ static void drawPill(int i, const String& text, uint16_t color) {
   canvasClear(rw, rh, COL_CARD);
   const int tw = canvasTextWidth(text.c_str(), 20);
   const int pw = tw + 34 > rw ? rw : tw + 34;
-  uiCanvas.fillRoundRect(2, 1, pw, 26, 13, color);
-  uiCanvas.fillCircle(15, 14, 4, COL_DARK);
+  uiCanvas.roundRect(2, 1, pw, 26, 13, color);
+  uiCanvas.disc(15.5f, 14, 4, COL_DARK);
   canvasText(text.c_str(), 25, 4, 20, COL_DARK);
   canvasPush(rx, ry, rw, rh);
 }
@@ -121,14 +124,14 @@ static void drawSpark(int i) {
     for (int k = 1; k < n; ++k) { if (pts[k] < lo) lo = pts[k]; if (pts[k] > hi) hi = pts[k]; }
     const float span = hi - lo < GRAPH_MIN_SPAN[i] / 4 ? GRAPH_MIN_SPAN[i] / 4 : hi - lo;
     const float mid = (hi + lo) / 2;
-    int px = 0, py = 0;
+    float px = 0, py = 0;
     for (int k = n - 1, j = 0; k >= 0; --k, ++j) {
-      const int sx = 2 + j * (rw - 6) / (n - 1);
-      const int sy = rh - 4 - (int)((pts[k] - (mid - span / 2)) / span * (rh - 8));
-      if (j) { uiCanvas.drawLine(px, py, sx, sy, SENSOR_COLORS[i]); uiCanvas.drawLine(px, py + 1, sx, sy + 1, SENSOR_COLORS[i]); }
+      const float sx = 3 + j * (rw - 9) / (float)(n - 1);
+      const float sy = rh - 5 - (pts[k] - (mid - span / 2)) / span * (rh - 10);
+      if (j) uiCanvas.line(px, py, sx, sy, 2.2f, SENSOR_COLORS[i]);
       px = sx; py = sy;
     }
-    uiCanvas.fillCircle(px, py, 2, SENSOR_COLORS[i]);
+    uiCanvas.disc(px, py, 3.4f, SENSOR_COLORS[i]);
   }
   canvasPush(rx, ry, rw, rh);
   sparkVersion[i] = historyVersion;
@@ -136,10 +139,10 @@ static void drawSpark(int i) {
 static void drawHomeMessage(const String& text, uint16_t color, float fade) {
   const int rx = 10, ry = 278, rw = 460, rh = 34;
   canvasClear(rw, rh, COL_BG);
-  uiCanvas.fillRoundRect(0, 0, rw, rh, 17, COL_CARD);
-  uiCanvas.drawRoundRect(0, 0, rw, rh, 17, COL_EDGE);
+  uiCanvas.roundRect(0, 0, rw, rh, 17, COL_CARD);
+  uiCanvas.outline(0, 0, rw, rh, 17, COL_EDGE, COL_SHINE);
   const uint16_t tc = blend565(COL_CARD, COL_TEXT, fade), dc = blend565(COL_CARD, color, fade);
-  uiCanvas.fillCircle(20, 17, 6, dc);
+  uiCanvas.disc(20, 17, 6, dc);
   const int room = rw - 50;
   (void)room;
   canvasText(text.c_str(), 34, 7, 20, tc);
@@ -149,8 +152,8 @@ static void drawHomeMessage(const String& text, uint16_t color, float fade) {
 static void drawSensorCard(int i) {
   int x, y; cardRect(i, x, y);
   uiCard(x, y, CARD_W, CARD_H, 14);
-  tft.fillRoundRect(x, y + 14, 5, CARD_H - 28, 2, SENSOR_COLORS[i]);
-  uiText(SENSOR_TAG(i), x + 18, y + 8, 2, SENSOR_COLORS[i], ALIGN_LEFT, COL_CARD);
+  uiRound(x + 5, y + 16, 5, CARD_H - 32, 2, SENSOR_COLORS[i], COL_CARD);
+  uiText(SENSOR_TAG(i), x + 18, y + 6, 2, SENSOR_COLORS[i], ALIGN_LEFT, COL_CARD);
   bool valid; float v = sensorValue((SensorId)i, valid);
   numAnim[i] = {v, v, v, 0, false, valid};
   drawCardNumber(i, numberText((SensorId)i, v, valid), true);
@@ -161,13 +164,13 @@ static void drawSensorCard(int i) {
 }
 
 void drawSensorHome() {
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
   drawTopBar(TR("Plants", "植物モニター"));
   for (int i = 0; i < SENSOR_COUNT; ++i) drawSensorCard(i);
   uint16_t mc; msgDrawn = homeMessage(mc); msgColor = mc; msgAt = 0;
   drawHomeMessage(msgDrawn, mc, 1);
-  tft.endPage();
+  } while (tft.nextPage());
 }
 
 // Called 20 times a second. Soil follows the probe directly; the SCD40 values
@@ -289,7 +292,7 @@ static void soundNow(String& name, uint16_t& color, String& sub, int& bar) {
     sub = TR("Not sure yet - these sound alike", "まだ確定できません（よく似た音の候補）");
     return;
   }
-  if (insectLabel == 0) { sub = TR("Listening", "聞いています"); bar = 0; return; }
+  if (insectLabel == 0) { sub = TR("Listening", "聞いています"); return; }     // no bar: an empty one looked like a stripe
   bar = (int)(insectConf * 100 + 0.5f);
   sub = insectIsInsect(insectLabel) ? "" : TR("Not an insect", "虫ではない音");
 }
@@ -298,9 +301,8 @@ static void drawNameRow(const String& name, uint16_t color, float fade) {
   const int rx = NC_X + 10, ry = NC_Y + 38, rw = NC_W - 20, rh = 48;
   canvasClear(rw, rh, COL_CARD);
   int px = 48;
-  if (!uiIsAscii(name.c_str())) { while (px > 20 && canvasTextWidth(name.c_str(), px) > rw - 12) px = px == 48 ? 32 : px == 32 ? 24 : 20; }
-  else if (bigTextWidth(name.c_str(), 48) > rw - 12) px = 24;
-  canvasText(name.c_str(), 6, (rh - px) / 2, px, blend565(COL_CARD, color, fade));
+  { while (px > 20 && canvasTextWidth(name.c_str(), px) > rw - 12) px = px == 48 ? 32 : px == 32 ? 24 : 20; }
+  canvasText(name.c_str(), 6, (rh - px) / 2 - (px == 48 && uiIsAscii(name.c_str()) ? 5 : 0), px, blend565(COL_CARD, color, fade));
   canvasPush(rx, ry, rw, rh);
 }
 static void drawConfText(int pct, const String& sub, int bar) {
@@ -316,17 +318,30 @@ static void drawConfText(int pct, const String& sub, int bar) {
   canvasPush(rx, ry, rw, rh);
 }
 static int confDrawnW = -1;
+// Fill w of CONF_W; only columns from..to are sent.
+static void confBarPush(int w, int from, int to) {
+  if (from < 0) from = 0;
+  if (to > CONF_W) to = CONF_W;
+  if (to <= from) return;
+  canvasClear(CONF_W, CONF_H, COL_CARD);
+  uiCanvas.roundRect(0, 0, CONF_W, CONF_H, CONF_H / 2, COL_GRID);
+  if (w > 0) uiCanvas.roundRect(0, 0, w < CONF_H ? CONF_H : w, CONF_H, CONF_H / 2, COL_OK);
+  tft.push(uiCanvas, from, 0, to - from, CONF_H, CONF_X + from, CONF_Y);
+}
+static void confRowClear() {                 // bar <-> text: the whole row, so nothing is left over
+  tft.fillRect(CONF_X, NC_Y + 90, NC_X + NC_W - 10 - CONF_X, 28, COL_CARD);
+  confTextDrawn = "~";
+}
 static void drawConfBar(int bar) {          // eased fill; bar < 0 = no bar
   if (bar < 0) {
-    if (confDrawnW != -1) { tft.fillRect(CONF_X, CONF_Y - 2, CONF_W, CONF_H + 4, COL_CARD); confDrawnW = -1; }
+    if (confDrawnW != -1) { confRowClear(); confDrawnW = -1; }
     return;
   }
-  if (confDrawnW < 0) { tft.fillRoundRect(CONF_X, CONF_Y, CONF_W, CONF_H, 7, COL_GRID); confDrawnW = 0; }
+  if (confDrawnW < 0) { confRowClear(); confDrawnW = 0; confBarPush(0, 0, CONF_W); }
   const int target = bar * (CONF_W - 4) / 100;
   int w = confDrawnW + (target - confDrawnW) / 3;
   if (w == confDrawnW && w != target) w += target > w ? 1 : -1;
-  if (w > confDrawnW) tft.fillRect(CONF_X + 2 + confDrawnW, CONF_Y + 2, w - confDrawnW, CONF_H - 4, COL_OK);
-  else if (w < confDrawnW) tft.fillRect(CONF_X + 2 + w, CONF_Y + 2, confDrawnW - w, CONF_H - 4, COL_GRID);
+  if (w != confDrawnW) confBarPush(w, (w < confDrawnW ? w : confDrawnW) - CONF_H, (w > confDrawnW ? w : confDrawnW) + CONF_H);
   confDrawnW = w;
 }
 
@@ -338,9 +353,8 @@ static void drawHeardRow(int k, int dx, float fade) {
     const uint16_t kind = insectIsInsect(h.label) ? COL_LIME : COL_TEMP;      // insect / other sound
     const uint16_t tc = blend565(COL_CARD, COL_HUM, fade);
     const uint16_t nc = blend565(COL_CARD, COL_TEXT, fade);
-    uiCanvas.fillCircle(74 + dx, 15, 4, blend565(COL_CARD, kind, fade));
-    uiCanvas.setFont(&FreeSansBold12pt7b); uiCanvas.setTextSize(1); uiCanvas.setTextColor(tc);
-    uiCanvas.setCursor(6 + dx, 22); uiCanvas.print(h.time); uiCanvas.setFont(NULL);
+    uiCanvas.disc(71.5f + dx, 15.5f, 4.5f, blend565(COL_CARD, kind, fade));
+    canvasText(h.time, 6 + dx, 5, 20, tc);
     const char* nm = TR(insectNames[h.label], insectNamesJa[h.label]);
     const int px = canvasTextWidth(nm, 24) <= rw - 84 ? 24 : 20;      // long names one size smaller
     canvasText(nm, 82 + dx, (rh - px) / 2, px, nc);
@@ -377,21 +391,30 @@ static void micWord(String& w, uint16_t& c) {
 #define MB_Y (MC_Y + 34)
 #define MB_H 38
 static const uint16_t MIC_COLORS[4] = {COL_CYAN, COL_LIME, COL_AMBER, COL_MAGENTA};   // as on the recorder screen
+#define MB_W 32
+// Rows from..to of one level bar (soft track with a rounded coloured fill).
+static void micBarPush(int ch, int h, uint16_t c, int from, int to) {
+  if (from < 0) from = 0;
+  if (to > MB_H) to = MB_H;
+  if (to <= from) return;
+  canvasClear(MB_W, MB_H, COL_CARD);
+  uiCanvas.roundRect(0, 0, MB_W, MB_H, 7, COL_GRID);
+  if (h > 0) uiCanvas.roundRect(0, MB_H - h, MB_W, h, 7, c);
+  tft.push(uiCanvas, 0, from, MB_W, to - from, MC_X + 12 + ch * 39, MB_Y + from);
+}
 static void drawMics(bool force) {
   const bool live = soundRunning && !soundFault && millis() - soundLastData < 1000;
   const uint32_t now = millis();
   for (int ch = 0; ch < 4; ++ch) {
-    const int x = MC_X + 14 + ch * 38;
-    if (force) { tft.fillRoundRect(x, MB_Y, 26, MB_H, 4, COL_GRID); micDrawnH[ch] = 0; micDrawnC[ch] = MIC_COLORS[ch]; micShown[ch] = 0; }
+    if (force) { micDrawnH[ch] = 0; micDrawnC[ch] = MIC_COLORS[ch]; micShown[ch] = 0; }
     const float target = live ? constrain((soundDb[ch] + 90) / 90.0f, 0.0f, 1.0f) : 0;
     micShown[ch] += (target - micShown[ch]) * (target > micShown[ch] ? 0.6f : 0.18f);   // fast up, slow down
-    const int h = (int)(micShown[ch] * (MB_H - 4) + 0.5f);
+    const int h = (int)(micShown[ch] * MB_H + 0.5f);
     const bool clipped = live && soundClipUntil[ch] && (int32_t)(soundClipUntil[ch] - now) > 0;
     const uint16_t c = clipped ? COL_BAD : MIC_COLORS[ch];
-    const int bottom = MB_Y + MB_H - 2;
-    if (c != micDrawnC[ch] && h) tft.fillRect(x + 2, bottom - h, 22, h, c);
-    else if (h > micDrawnH[ch]) tft.fillRect(x + 2, bottom - h, 22, h - micDrawnH[ch], c);
-    if (h < micDrawnH[ch]) tft.fillRect(x + 2, bottom - micDrawnH[ch], 22, micDrawnH[ch] - h, COL_GRID);
+    const int was = micDrawnH[ch], hi = h > was ? h : was, lo = h < was ? h : was;
+    if (force || c != micDrawnC[ch] || (lo < 14 && hi != lo)) micBarPush(ch, h, c, 0, MB_H);
+    else if (h != was) micBarPush(ch, h, c, MB_H - hi, MB_H - lo + 7);       // changed rows + the rounded top
     micDrawnH[ch] = h; micDrawnC[ch] = c;
   }
   String w; uint16_t c; micWord(w, c);
@@ -404,15 +427,19 @@ static void drawMics(bool force) {
   }
 }
 static void drawRecordButton(uint16_t fill) {
-  tft.fillRoundRect(RB_X, RB_Y, RB_W, RB_H, 21, fill);
-  tft.fillCircle(RB_X + 24, RB_Y + RB_H / 2, 7, COL_REC);
-  uiText(TR("Record", "録音する"), RB_X + 40, RB_Y + 9, 3, COL_DARK, ALIGN_LEFT, fill);
+  const char* t = TR("Record", "録音する");
+  const int x = (RB_W - 28 - canvasTextWidth(t, 24)) / 2;
+  canvasClear(RB_W, RB_H, COL_BG);
+  uiCanvas.roundRect(0, 0, RB_W, RB_H, 21, fill);
+  uiCanvas.disc(x + 9, RB_H / 2.0f, 8, COL_REC);
+  canvasText(t, x + 28, 9, 24, COL_DARK);
+  canvasPush(RB_X, RB_Y, RB_W, RB_H);
 }
 bool recordButtonHit(int x, int y) { return x >= RB_X - 4 && x < RB_X + RB_W + 4 && y >= RB_Y - 6; }
 void recordButtonPressed() { drawRecordButton(COL_TEXT); }
 
 void drawSoundHome() {
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
   drawTopBar(TR("Insects", "虫の音モニター"));
   uiCard(NC_X, NC_Y, NC_W, NC_H, 14);
@@ -433,7 +460,7 @@ void drawSoundHome() {
   micWordDrawn = "";
   drawMics(true);
   drawRecordButton(COL_HUM);
-  tft.endPage();
+  } while (tft.nextPage());
 }
 
 // One animation frame for the sound home (called about every 30 ms).
@@ -500,23 +527,23 @@ static int waitSide(uint32_t ms) {
   return -1;
 }
 static void drawSpeedPattern(uint8_t mhz) {
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
   static const uint16_t bars[] = {0xF800, 0x07E0, 0x001F, 0xFFE0, 0x07FF, 0xF81F, 0xFFFF, COL_SOIL};
   for (int k = 0; k < 8; ++k) tft.fillRect(k * 60, 0, 60, 60, bars[k]);
   for (int y = 64; y < 120; y += 2) tft.drawFastHLine(0, y, SCREEN_W, COL_TEXT);    // fine lines garble first
   for (int x = 0; x < SCREEN_W; x += 4) tft.drawFastVLine(x, 120, 30, COL_TEXT);
   uiText(String(mhz) + " MHz", SCREEN_W / 2, 158, 4, COL_TEXT, ALIGN_CENTER);
-  tft.fillRoundRect(10, 210, 225, 100, 14, COL_OK);
-  tft.fillRoundRect(245, 210, 225, 100, 14, COL_BAD);
+  uiRound(10, 210, 225, 100, 14, COL_OK, COL_BG);
+  uiRound(245, 210, 225, 100, 14, COL_BAD, COL_BG);
   uiText(TR("Looks clean", "きれい"), 122, 245, 3, COL_DARK, ALIGN_CENTER, COL_OK);
   uiText(TR("Garbled", "乱れている"), 357, 245, 3, COL_DARK, ALIGN_CENTER, COL_BAD);
-  tft.endPage();
+  } while (tft.nextPage());
 }
 void showHome();
 static void runSpeedTest() {
   tft.setSpeed(8000000UL);
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
   uiText(TR("Screen speed test", "画面速度テスト"), SCREEN_W / 2, 20, 3, COL_TEXT, ALIGN_CENTER);
   const char* lines[] = {
@@ -526,7 +553,7 @@ static void runSpeedTest() {
     TR("No tap for 10 s = garbled.", "10秒触らないと「乱れ」になります。"),
     TR("Tap anywhere to start.", "どこかをタップして開始。")};
   for (int k = 0; k < 5; ++k) uiText(lines[k], 24, 76 + k * 40, 2, k == 4 ? COL_OK : COL_TEXT);
-  tft.endPage();
+  } while (tft.nextPage());
   if (waitSide(30000) < 0) { showHome(); return; }
   uint8_t best = 8;
   for (uint8_t s : TFT_SPEEDS) {
@@ -539,12 +566,12 @@ static void runSpeedTest() {
   tft.setSpeed((uint32_t)best * 1000000UL);
   saveTftMHz(best);
   Serial.print("TFT: speed test chose "); Serial.print(best); Serial.println(" MHz (saved)");
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
   uiText(TR("Saved", "保存しました"), SCREEN_W / 2, 110, 3, COL_OK, ALIGN_CENTER);
   uiText(String(best) + " MHz", SCREEN_W / 2, 150, 4, COL_TEXT, ALIGN_CENTER);
   uiText(TR("Hold the screen during power-up to go back to 8 MHz", "起動中に画面を押し続けると8MHzに戻ります"), SCREEN_W / 2, 210, 2, COL_LABEL, ALIGN_CENTER);
-  tft.endPage();
+  } while (tft.nextPage());
   const uint32_t t0 = millis();
   while (millis() - t0 < 2500) { serviceBackground(); delay(10); }
   showHome();

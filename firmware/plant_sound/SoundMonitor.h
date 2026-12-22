@@ -508,31 +508,32 @@ static void soundTextRow(int slot, int w, const String& text, int x, int y,
                          uint8_t size, uint16_t color, bool force, uint16_t bg = COL_BG) {
   if (!force && soundRows[slot] == text) return;
   soundRows[slot] = text;
-  GFXcanvas16& canvas = uiCanvas;
-  const int h = SOUND_ROW_H;
+  const int h = SOUND_ROW_H + 4;                    // room for the tails of g, p, y
   size = uiFitSize(text.c_str(), size, w);          // long lines step down a size
-  canvas.fillRect(0, 0, w, h, bg);
-  if (uiIsAscii(text.c_str())) {
-    canvas.setTextWrap(false);
-    canvas.setTextSize(size);
-    canvas.setTextColor(color);
-    canvas.setCursor((w - (int)text.length() * 6 * size) / 2, (h - 8 * size) / 2);
-    canvas.print(text);
-  } else {
-    const JPFont& f = uiFontFor(size);
-    uiDrawGlyphs(canvas, (w - uiFontTextWidth(text.c_str(), f)) / 2, (h - f.px) / 2,
-                 text.c_str(), f, color);
-  }
-  tft.drawRGBBitmapStride(x, y, canvas.getBuffer(), w, h, SCREEN_W);
+  const JPFont& f = uiFontFor(size);
+  canvasClear(w, h, bg);
+  uiDrawGlyphs(uiCanvas, (w - uiFontTextWidth(text.c_str(), f)) / 2, (SOUND_ROW_H - f.px) / 2, text.c_str(), f, color);
+  canvasPush(x, y, w, h);
 }
 
 static int soundBarCenter(uint8_t ch) { return SCREEN_W * (2 * ch + 1) / 8; }
 
+// Rows from..to of one recorder meter, in strips that fit the canvas.
+static void soundMeterPush(int x, int h, uint16_t color, int from, int to) {
+  if (from < 0) from = 0;
+  if (to > SOUND_BAR_H) to = SOUND_BAR_H;
+  for (int y = from; y < to; y += 48) {
+    const int n = min(48, to - y);
+    canvasClear(SOUND_BAR_W, n, COL_CARD);
+    uiCanvas.roundRect(0, -y, SOUND_BAR_W, SOUND_BAR_H, 9, COL_GRID);
+    if (h > 0) uiCanvas.roundRect(0, SOUND_BAR_H - h - y, SOUND_BAR_W, h, 9, color);
+    canvasPush(x, SOUND_BAR_TOP + y, SOUND_BAR_W, n);
+  }
+}
 static void drawSoundLive(bool force) {
   if (currentScreen != SCREEN_SOUND) return;
   if (!force && millis() - soundLastDraw < 60) return;
   soundLastDraw = millis();
-  const int barBottom = SOUND_BAR_TOP + SOUND_BAR_H;
   const char* micNames[] = {"MJA", "MJB", "MJC", "MJD"};
   const uint16_t micColors[] = {COL_CYAN, COL_LIME, COL_AMBER, COL_MAGENTA};
   const uint32_t now = millis();
@@ -545,22 +546,15 @@ static void drawSoundLive(bool force) {
     const bool clipped = soundRunning && soundClipUntil[ch] &&
         (int32_t)(soundClipUntil[ch] - now) > 0;
     const uint16_t color = clipped ? COL_BAD : micColors[ch];
+    const int previous = force ? 0 : soundMeterHeight[ch];
     if (force) {
-      tft.fillRoundRect(x - 6, SOUND_BAR_TOP - 6, SOUND_BAR_W + 12, SOUND_BAR_H + 12, 10, COL_CARD);
-      tft.drawRoundRect(x - 6, SOUND_BAR_TOP - 6, SOUND_BAR_W + 12, SOUND_BAR_H + 12, 10, COL_EDGE);
-      tft.fillRect(x, SOUND_BAR_TOP, SOUND_BAR_W, SOUND_BAR_H, COL_GRID);
+      uiCard(x - 6, SOUND_BAR_TOP - 6, SOUND_BAR_W + 12, SOUND_BAR_H + 12, 14);
       drawCentered(micNames[ch], center, SOUND_NAME_Y, 3, micColors[ch]);
-      soundMeterHeight[ch] = 0;
       soundMeterColor[ch] = color;
     }
-    const int previous = soundMeterHeight[ch];
-    if (height < previous)
-      tft.fillRect(x, barBottom - previous, SOUND_BAR_W, previous - height, COL_GRID);
-    if (color != soundMeterColor[ch]) {
-      if (height) tft.fillRect(x, barBottom - height, SOUND_BAR_W, height, color);
-    } else if (height > previous) {
-      tft.fillRect(x, barBottom - height, SOUND_BAR_W, height - previous, color);
-    }
+    const int hi = max(height, previous), lo = min(height, previous);
+    if (force || color != soundMeterColor[ch] || (lo < 18 && hi != lo)) soundMeterPush(x, height, color, 0, SOUND_BAR_H);
+    else if (hi != lo) soundMeterPush(x, height, color, SOUND_BAR_H - hi, SOUND_BAR_H - lo + 9);
     soundMeterHeight[ch] = height;
     soundMeterColor[ch] = color;
   }
@@ -570,9 +564,8 @@ static void drawSoundLive(bool force) {
     label += String("  ") + String(soundBytes / SOUND_BYTES_PER_SECOND) + TR("/20s", "/20秒");
   soundTextRow(3, SOUND_ROW_WIDE_W, label, 8, SOUND_LABEL_Y, 3, COL_CYAN, force);
   if (force) {
-    tft.fillRoundRect(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_CARD);
-    tft.drawRoundRect(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_EDGE);
-    tft.fillRoundRect(SOUND_BTN_RIGHT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_CYAN);
+    uiCard(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, SOUND_BTN_H / 2);
+    uiCard(SOUND_BTN_RIGHT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, SOUND_BTN_H / 2, COL_CYAN);
   }
   const String left = soundRecording ? TR("LABEL LOCKED", "ラベル固定") : TR("NEXT LABEL", "次のラベル");
   const String right = soundRecording ? TR("STOP / SAVE", "停止 / 保存")
@@ -589,7 +582,7 @@ static void drawSoundLive(bool force) {
 }
 // Whole SOUND screen. Also used by the globe button (no change to audio state).
 static void drawSoundScreen() {
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
   drawBackPill(COL_CARD);
   uiTextFit(TR("Mics / recorder", "マイク・録音"), (BACK_X + BACK_W + 6 + 310) / 2, 8, 3, COL_TEXT,
@@ -597,7 +590,7 @@ static void drawSoundScreen() {
   drawClock(true);
   drawHudRules();
   drawSoundLive(true);
-  tft.endPage();
+  } while (tft.nextPage());
 }
 static void showSound() {
   currentScreen = SCREEN_SOUND;

@@ -120,6 +120,8 @@ static void testSensorTexts() {
   }
   check("pill words and bottom messages fit (both languages)", bad == 0, fmt("%d texts checked, %d too wide", n, bad));
   uiLang = LANG_JA; healthy();
+  for (int lang = 0; lang < 2; ++lang) { uiLang = lang ? LANG_JA : LANG_EN; for (int m = 0; m < 16; ++m) { scdState = m & 1 ? SCD_ABSENT : SCD_RUNNING; readings.scdHasData = !(m & 1); sdReady = !(m & 2); readings.soilPct = m & 4 ? 10 : 80; readings.co2 = m & 8 ? 2500 : 700; readings.tempC = 31; uint16_t c; String t = homeMessage(c); if (canvasTextWidth(t.c_str(), 20) > 414) { printf("   warning too wide: %s\n", t.c_str()); bad++; } } }
+  check("every combination of warnings fits the bottom bar", bad == 0); uiLang = LANG_JA; healthy();
   readings.soilPct = 25; { uint16_t c; String t = pillText(SENSOR_SOIL, c); check("soil 25 % -> 乾いている", t == "乾いている" && c == COL_WARN, t.c_str()); }
   readings.soilPct = 75; { uint16_t c; String t = pillText(SENSOR_SOIL, c); check("soil 75 % -> 湿りすぎ", t == "湿りすぎ", t.c_str()); }
   readings.soilPct = 50; { uint16_t c; String t = pillText(SENSOR_SOIL, c); check("soil 50 % -> ちょうど良い", t == "ちょうど良い" && c == COL_OK, t.c_str()); }
@@ -264,10 +266,10 @@ static void testNameFits() {
       insectLabel = k < IM_NCLASS ? k : 0; insectMaybeN = 0; insectConf = 0.9f; buzzLabel = k == IM_NCLASS ? 1 : 0;
       for (int j = 0; j < IM_NCLASS; ++j) insectAvg[j] = j == 0 ? 0.3f : 0.01f;
       String name, sub; uint16_t c; int bar; soundNow(name, c, sub, bar); ++n;
-      int px = 48; if (!uiIsAscii(name.c_str())) { while (px > 20 && canvasTextWidth(name.c_str(), px) > NC_W - 32) px = px == 48 ? 32 : px == 32 ? 24 : 20; }
-      const int w = uiIsAscii(name.c_str()) ? bigTextWidth(name.c_str(), 48) : canvasTextWidth(name.c_str(), px);
+      int px = 48; { while (px > 20 && canvasTextWidth(name.c_str(), px) > NC_W - 32) px = px == 48 ? 32 : px == 32 ? 24 : 20; }
+      const int w = canvasTextWidth(name.c_str(), px);
       if (w > NC_W - 32 && !(uiIsAscii(name.c_str()) && (int)name.length() * 18 <= NC_W - 32)) { bad++; printf("   name too wide: %s %d px\n", name.c_str(), w); }
-      if (uiIsAscii(sub.c_str()) ? (int)sub.length() * 12 > NC_W - 32 : canvasTextWidth(sub.c_str(), 20) > NC_W - 32) { bad++; printf("   sub too wide: %s\n", sub.c_str()); }
+      if (canvasTextWidth(sub.c_str(), 20) > NC_W - 32) { bad++; printf("   sub too wide: %s\n", sub.c_str()); }
     }
     for (int k = 1; k < IM_NCLASS; ++k) { const char* nm = TR(insectNames[k], insectNamesJa[k]); const int px = canvasTextWidth(nm, 24) <= RL_W - 16 - 84 ? 24 : 20; ++n;
       if (canvasTextWidth(nm, px) > RL_W - 16 - 82) { bad++; printf("   recent name too wide: %s %d px\n", nm, canvasTextWidth(nm, px)); } }
@@ -403,6 +405,37 @@ static void testPhoneLink() {
 }
 
 static double lum(uint32_t c) { double v[3] = {(c >> 16 & 255) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0}; for (double& x : v) x = x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+#if HAS_SOUND
+// The big card must look the same after any change as when it is drawn fresh: no leftover lines.
+static void testNoLeftovers() {
+  healthy(); soundArmed = true; soundRunning = true; soundLastData = millis(); insectMaybeN = 0; buzzLabel = 0; for (float& d : soundDb) d = -45;
+  struct S { int label, maybe; float conf; } st[] = {{0, 0, 0}, {1, 0, .87f}, {0, 3, .5f}, {15, 0, .62f}, {0, 0, 0}, {-1, 0, 0}, {IM_FIRST_OTHER, 0, .9f}, {0, 2, .4f}, {1, 0, .3f}, {0, 0, 0}};
+  insectMaybe[0] = 9; insectMaybe[1] = 15; insectMaybe[2] = 5; int bad = 0, stripe = 0;
+  insectLabel = st[0].label; heardLast = -1; showHome();
+  for (int lang = 0; lang < 2; ++lang) for (auto& s : st) {
+    insectLabel = s.label; insectMaybeN = s.maybe; insectConf = s.conf;
+    for (int f = 0; f < 60; ++f) { g_millis += 30; soundLastData = millis(); soundHomeTick(); }
+    auto live = g_lcd.fb; showHome(); int d = 0; for (int y = 40; y < 176; ++y) for (int x = 0; x < 480; ++x) d += live[y * 480 + x] != g_lcd.fb[y * 480 + x];
+    if (d) { bad++; printf("   leftover: label %d maybe %d: %d px\n", s.label, s.maybe, d); }
+    if (s.label == 0 && !s.maybe) { auto a = g_lcd.fb; confBarPush(0, 0, CONF_W); int same = 0; for (int x = CONF_X + 150; x < CONF_X + CONF_W; ++x) same += a[(CONF_Y + 7) * 480 + x] == g_lcd.fb[(CONF_Y + 7) * 480 + x]; stripe += same > 60; showHome(); }
+    if (&s == &st[9]) { uiLang = LANG_EN; showHome(); }
+  }
+  uiLang = LANG_JA; insectLabel = -1; insectMaybeN = 0; soundRunning = soundArmed = false;
+  check("sound card: no leftovers after any change of result", bad == 0, fmt("%d of 20", bad));
+  check("no empty bar (the stripe) under 虫なし", stripe == 0);
+  // mic bars: small steps must end exactly like a fresh drawing
+  soundArmed = soundRunning = true; insectLabel = 0; showHome(); srand(5); for (int f = 0; f < 400; ++f) { for (float& d : soundDb) d = -90 + rand() % 90; g_millis += 30; soundLastData = millis(); drawMics(false); }
+  { auto live = g_lcd.fb; for (int ch = 0; ch < 4; ++ch) micBarPush(ch, micDrawnH[ch], micDrawnC[ch], 0, MB_H); check("mic bars: partial updates are exact", live == g_lcd.fb); }
+  showSound(); for (int f = 0; f < 200; ++f) { for (float& d : soundDb) d = -90 + rand() % 90; g_millis += 70; soundLastData = millis(); drawSoundLive(false); }
+  { auto live = g_lcd.fb; for (int ch = 0; ch < 4; ++ch) soundMeterPush(soundBarCenter(ch) - SOUND_BAR_W / 2, soundMeterHeight[ch], soundMeterColor[ch], 0, SOUND_BAR_H); check("recorder meters: partial updates are exact", live == g_lcd.fb); }
+  g_spiTiming = true; g_lcd.bytes = 0; showHome(); uint64_t b0 = g_lcd.bytes; const uint32_t t0 = g_millis; for (int f = 0; f < 100; ++f) { for (float& d : soundDb) d = -60 + rand() % 40; g_millis += 1; soundLastData = millis(); drawMics(false); }
+  printf("   mic bar frame: %.1f KB, %.1f ms at 8 MHz\n", (g_lcd.bytes - b0) / 102400.0, (g_millis - t0 - 100) / 100.0); g_spiTiming = false;
+  soundRunning = soundArmed = false; insectLabel = -1; showHome();
+}
+#endif
+static void testSmooth() {
+  check("colours and soft edges all fit the drawing buffers", tft.page.missed == 0 && uiCanvas.missed == 0, fmt("page %d, strip %d", tft.page.missed, uiCanvas.missed));
+}
 static void testColours() {
   tft.fillScreen(COL_CARD); double worst = 0; for (int y = 0; y < 320; ++y) for (int x = 0; x < 480; ++x) worst = std::max(worst, lum(g_lcd.fb[y * 480 + x]));
   struct { const char* n; uint16_t c; } t[] = {{"text", COL_TEXT}, {"label", COL_LABEL}, {"soil", COL_SOIL}, {"temp", COL_TEMP}, {"hum", COL_HUM}, {"co2", COL_CO2}, {"ok", COL_OK}, {"warn", COL_WARN}, {"bad", COL_BAD}};
@@ -412,7 +445,7 @@ static void testColours() {
   check("glass sends no more data than flat grey", glass == flat, fmt("%llu vs %llu bytes", (unsigned long long)glass, (unsigned long long)flat));
   // a part drawn again must match its surroundings exactly (no visible patch)
   tft.fillScreen(COL_CARD); auto ref = g_lcd.fb; tft.fillRect(33, 47, 171, 39, COL_CARD); canvasClear(172, 38, COL_CARD); canvasPush(15, 151, 172, 38); for (int i = 0; i < 40; ++i) tft.drawPixel(300 + i, 200 + i, COL_CARD); tft.drawFastVLine(401, 20, 280, COL_CARD);
-  tft.beginPage(); tft.fillScreen(COL_CARD); tft.endPage();
+  tft.beginPage(); do { tft.fillScreen(COL_CARD); } while (tft.nextPage());
   int diff = 0; for (size_t i = 0; i < ref.size(); ++i) diff += ref[i] != g_lcd.fb[i];
   check("redrawn parts match the backdrop pixel for pixel", diff == 0, fmt("%d different", diff));
   showHome();
@@ -494,8 +527,12 @@ int main() {
   soundRunning = false; soundArmed = false;
 #endif
   testColours();
+#if HAS_SOUND
+  testNoLeftovers();
+#endif
   testPhoneLink();
   testSpeed();
+  testSmooth();
   check("no LCD protocol errors on any screen", lcdErrors() == 0);
   check("no missing Japanese characters", g_missing == 0, fmt("%d", g_missing));
   check("no text too wide", g_overflow == 0, fmt("%d", g_overflow));

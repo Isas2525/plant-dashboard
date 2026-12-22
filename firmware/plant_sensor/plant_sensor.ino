@@ -68,7 +68,6 @@
 #include <RTC.h>
 #include <math.h>
 #include <string.h>
-#include <Fonts/FreeSansBold12pt7b.h>
 
 // ---------------------------------------------------------------------------
 // Pins (Spresense extension board digital pin numbers)
@@ -226,13 +225,12 @@ unsigned long lastTapMs = 0;
 bool touchWasDown = false;
 
 // Last text drawn in each dynamic area; redraw only when it changes.
-String homeValueDrawn[SENSOR_COUNT];
 String detailValueDrawn;
 String detailStatusDrawn;
 
 const char* SENSOR_NAMES[SENSOR_COUNT] = {"Soil Moisture", "Temperature", "Humidity", "CO2"};
 const char* SENSOR_TAGS[SENSOR_COUNT] = {"SOIL", "TEMP", "HUMID", "CO2"};
-const char* SENSOR_UNITS[SENSOR_COUNT] = {"%", "C", "%RH", "ppm"};
+const char* SENSOR_UNITS[SENSOR_COUNT] = {"%", "℃", "%RH", "ppm"};
 const char* SENSOR_NAMES_JA[SENSOR_COUNT] = {"土の水分", "空気の温度", "空気の湿度", "二酸化炭素"};
 const char* SENSOR_TAGS_JA[SENSOR_COUNT] = {"土壌水分", "気温", "湿度", "CO2濃度"};
 const char* SENSOR_UNITS_JA[SENSOR_COUNT] = {"%", "℃", "%", "ppm"};
@@ -351,11 +349,9 @@ char logName[12] = LOG_NAME;  // log.csv, or log1.csv..log9.csv (see sdPrepare)
 #define PLOT_R1     (PLOT_Y + PLOT_H - 2)
 #define PLOT_COLS   (PLOT_C1 - PLOT_C0 + 1)
 
-// English / Japanese text, the Japanese font and the globe button.
+// English / Japanese text and the smooth font.
 #include "UiText.h"
 
-int16_t colTop[PLOT_COLS];
-int16_t colBot[PLOT_COLS];
 
 #define COL_GRID   0x2AEA
 #define COL_LABEL  0xC73A
@@ -389,18 +385,6 @@ void buttonRect(int i, int& x, int& y) {
 // Japanese uses JPFont.h (size 2/3/4 = 20/24/32 px tall).
 void drawCentered(const String& s, int cx, int y, uint8_t size, uint16_t color) {
   uiText(s, cx, y, size, color, ALIGN_CENTER);
-}
-
-// L-shaped ticks on the four corners of a panel. len is in pixels.
-void drawHudCorners(int x, int y, int w, int h, uint16_t color, int len) {
-  tft.drawFastHLine(x, y, len, color);
-  tft.drawFastVLine(x, y, len, color);
-  tft.drawFastHLine(x + w - len, y, len, color);
-  tft.drawFastVLine(x + w - 1, y, len, color);
-  tft.drawFastHLine(x, y + h - 1, len, color);
-  tft.drawFastVLine(x, y + h - len, len, color);
-  tft.drawFastHLine(x + w - len, y + h - 1, len, color);
-  tft.drawFastVLine(x + w - 1, y + h - len, len, color);
 }
 
 void drawHudRules() {}   // design A has no neon rules
@@ -586,41 +570,10 @@ int16_t gridRow(int k) {
   return PLOT_BOTTOM - (PLOT_BOTTOM - PLOT_TOP) * k / 4;
 }
 
-void markSpan(int16_t x, int16_t y) {
-  if (x < PLOT_C0 || x > PLOT_C1) return;
-  int i = x - PLOT_C0;
-  if (colTop[i] < 0) {
-    colTop[i] = y;
-    colBot[i] = y;
-  } else {
-    if (y < colTop[i]) colTop[i] = y;
-    if (y > colBot[i]) colBot[i] = y;
-  }
-}
-
-void rasterSegment(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
-  int16_t dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-  int16_t dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-  int16_t err = dx + dy;
-  while (true) {
-    markSpan(x0, y0);
-    if (x0 == x1 && y0 == y1) break;
-    int16_t e2 = (int16_t)(2 * err);
-    if (e2 >= dy) { err = (int16_t)(err + dy); x0 = (int16_t)(x0 + sx); }
-    if (e2 <= dx) { err = (int16_t)(err + dx); y0 = (int16_t)(y0 + sy); }
-  }
-}
-
 void drawYLabels(SensorId id, float lo, float hi) {
   tft.fillRect(0, PLOT_Y - 8, PLOT_X - 1, PLOT_H + 16, COL_BG);
-  tft.setTextSize(2);
-  tft.setTextColor(COL_LABEL);
-  for (int k = 0; k <= 4; k += 2) {
-    String s = formatValue(id, lo + (hi - lo) * k / 4.0f);
-    tft.setCursor(PLOT_X - 4 - s.length() * 12, gridRow(k) - 7);
-    tft.print(s);
-  }
-  tft.setTextSize(1);
+  for (int k = 0; k <= 4; k += 2)
+    uiText(formatValue(id, lo + (hi - lo) * k / 4.0f), PLOT_X - 6, gridRow(k) - 10, 2, COL_LABEL, ALIGN_RIGHT);
 }
 
 String formatDuration(uint32_t sec) {
@@ -654,95 +607,79 @@ void drawGraphFooter(SensorId id) {
   }
 }
 
-// Repaints the plot column by column, so a new sample cannot leave old pixels
-// behind and the screen is not cleared first (that would flicker).
+// The plot is drawn off-screen in strips of 48 rows, so it never flickers: a glass
+// panel, a soft line with a light area under it, and a dot on the newest value.
+static float graphY[PLOT_W + 1];                  // line height per column, < 0 = no data
 void drawGraph(bool force) {
   if (!force && historyVersion == graphVersionDrawn) return;
   graphVersionDrawn = historyVersion;
 
-  SensorId id = detailSensor;
-  uint16_t lineColor = GRAPH_COLORS[id];
+  const SensorId id = detailSensor;
+  const uint16_t color = GRAPH_COLORS[id];
   float lo = 0.0f, hi = 0.0f;
-  bool has = graphRange(id, lo, hi);
-
+  const bool has = graphRange(id, lo, hi);
   if (force || has != graphHasRange || (has && (lo != graphLo || hi != graphHi))) {
-    tft.drawRect(PLOT_X, PLOT_Y, PLOT_W, PLOT_H, lineColor);
-    tft.fillRect(0, PLOT_Y - 4, PLOT_X - 1, PLOT_H + 8, COL_BG);
+    tft.fillRect(0, PLOT_Y - 10, PLOT_X - 1, PLOT_H + 18, COL_BG);
     if (has) drawYLabels(id, lo, hi);
   }
   graphHasRange = has;
   graphLo = lo;
   graphHi = hi;
 
-  for (int i = 0; i < PLOT_COLS; i++) colTop[i] = -1;
-
-  bool marker = false;
-  int16_t markX = 0, markY = 0;
+  for (int c = 0; c <= PLOT_W; c++) graphY[c] = -1;
+  float dotX = -1, dotY = 0;
   if (has) {
     const History& h = history[id];
-    int n = historyLen;
-    int16_t px = 0, py = 0;
+    const int n = historyLen;
+    const float left = 6, right = PLOT_W - 9;
+    float px = 0, py = 0;
     bool prevOk = false;
     for (int i = 0; i < n; i++) {
-      if (h.count[i] == 0) {
-        prevOk = false;
-        continue;
-      }
-      int16_t x = n == 1 ? PLOT_RIGHT
-                         : (int16_t)(PLOT_LEFT + (int32_t)i * (PLOT_RIGHT - PLOT_LEFT) / (n - 1));
-      int16_t y = graphRowFor(h.avg[i], lo, hi);
-      bool nextOk = i + 1 < n && h.count[i + 1] > 0;
+      if (h.count[i] == 0) { prevOk = false; continue; }
+      const float x = n == 1 ? right : left + i * (right - left) / (n - 1);
+      const float t = constrain((h.avg[i] - lo) / (hi - lo), 0.0f, 1.0f);
+      const float y = PLOT_BOTTOM - PLOT_Y - t * (PLOT_BOTTOM - PLOT_TOP);
       if (prevOk) {
-        rasterSegment(px, py, x, y);
-      } else if (!nextOk) {
-        markSpan((int16_t)(x - 1), y);
-        markSpan(x, y);
-        markSpan((int16_t)(x + 1), y);
-      }
-      px = x;
-      py = y;
-      prevOk = true;
-      if (i == n - 1) {
-        marker = true;
-        markX = x;
-        markY = y;
-      }
+        for (int c = (int)ceilf(px - 0.5f); c + 0.5f <= x; c++) graphY[c] = py + (y - py) * (c + 0.5f - px) / (x - px);
+      } else graphY[(int)x] = y;
+      px = x; py = y; prevOk = true;
+      if (i == n - 1) { dotX = x; dotY = y; }
     }
   }
 
-  for (int i = 0; i < PLOT_COLS; i++) {
-    int16_t x = (int16_t)(PLOT_C0 + i);
-    bool dotCol = has && ((x - PLOT_C0) % 4) == 1;
-    if (colTop[i] < 0) {
-      tft.drawFastVLine(x, PLOT_R0, PLOT_R1 - PLOT_R0 + 1, COL_BG);
-      if (dotCol) {
-        for (int k = 1; k <= 3; k++) tft.drawPixel(x, gridRow(k), COL_GRID);
-      }
-      continue;
-    }
-    int16_t a = colTop[i];
-    int16_t b = (int16_t)(colBot[i] + 1);
-    if (a < PLOT_R0) a = PLOT_R0;
-    if (b > PLOT_R1) b = PLOT_R1;
-    if (a > PLOT_R0) tft.drawFastVLine(x, PLOT_R0, a - PLOT_R0, COL_BG);
-    tft.drawFastVLine(x, a, b - a + 1, lineColor);
-    if (b < PLOT_R1) tft.drawFastVLine(x, b + 1, PLOT_R1 - b, COL_BG);
-    if (dotCol) {
-      for (int k = 1; k <= 3; k++) {
-        int16_t gy = gridRow(k);
-        if (gy < a || gy > b) tft.drawPixel(x, gy, COL_GRID);
-      }
-    }
-  }
-
-  if (marker) tft.fillRect(markX - 1, markY - 1, 3, 3, COL_TEXT);
+  const char* msg = nullptr;
   if (!has) {
-    const char* msg = TR("No data recorded yet", "記録データなし");
-    if (historyLen == 0) {
-      msg = millis() < RECORD_AFTER_MS ? TR("Warming up...", "ウォームアップ中…")
-                                       : TR("Collecting data...", "データ収集中…");
+    msg = TR("No data recorded yet", "記録データなし");
+    if (historyLen == 0) msg = millis() < RECORD_AFTER_MS ? TR("Warming up...", "ウォームアップ中…") : TR("Collecting data...", "データ収集中…");
+  }
+  for (int y0 = 0; y0 < PLOT_H; y0 += 48) {
+    const int rows = PLOT_H - y0 < 48 ? PLOT_H - y0 : 48;
+    canvasClear(PLOT_W, rows, COL_BG);
+    SmoothCanvas& g = uiCanvas;
+    g.oy = y0;
+    g.fillRect(0, y0, PLOT_W, rows, COL_BG);
+    g.roundRect(0, 0, PLOT_W, PLOT_H, 12, COL_CARD);
+    for (int k = 1; k <= 3; k++) g.fillRect(6, gridRow(k) - PLOT_Y, PLOT_W - 12, 1, COL_GRID);
+    const uint8_t ci = g.index(color);
+    for (int c = 1; c < PLOT_W - 1; c++) {
+      const float y = graphY[c];
+      if (y < 0) continue;
+      const float a = graphY[c - 1] >= 0 ? graphY[c - 1] : y, b = graphY[c + 1] >= 0 ? graphY[c + 1] : y;
+      const float slope = (b - a) / 2, squeeze = 1 / sqrtf(1 + slope * slope);      // same thickness on steep parts
+      const float reach = 2.0f / squeeze;
+      for (int r = (int)(y - reach); r <= PLOT_H - 6; r++) {
+        if (r < y0) { r = y0 - 1; continue; }
+        if (r >= y0 + rows) break;
+        const float d = r + 0.5f - y;
+        const uint8_t line = SmoothCanvas::level(1.8f - fabsf(d) * squeeze);
+        g.dot(c, r, ci, line ? line : d > 0 ? 1 : 0);
+      }
     }
-    drawCentered(msg, PLOT_X + PLOT_W / 2, PLOT_Y + PLOT_H / 2 - 10, 2, COL_LABEL);
+    if (dotX >= 0) { g.disc(dotX, dotY, 5, color); g.disc(dotX, dotY, 2.6f, COL_TEXT); }
+    g.outline(0, 0, PLOT_W, PLOT_H, 12, COL_EDGE, COL_SHINE);
+    if (msg) uiDrawGlyphs(g, (PLOT_W - uiTextWidth(msg, 2)) / 2, PLOT_H / 2 - 10, msg, JP20, COL_LABEL);
+    g.oy = 0;
+    canvasPush(PLOT_X, PLOT_Y + y0, PLOT_W, rows);
   }
   drawGraphFooter(id);
 }
@@ -905,12 +842,17 @@ void formatClock(char* out) {
 void drawClock(bool force) { drawTopTime(force); }
 
 void drawBootScreen() {
-  tft.fillScreen(COL_BG);
-  tft.setFont(NULL);
-  tft.fillRoundRect(10, 30, SCREEN_W - 20, 150, 16, COL_CARD);
-  drawCentered(HAS_SOUND ? TR("Insect sound monitor", "虫の音モニター") : TR("Plant monitor", "植物モニター"), SCREEN_W / 2, 56, 4, HAS_SOUND ? COL_CYAN : COL_LIME);
-  drawCentered(TR("Starting...", "起動中…"), SCREEN_W / 2, 104, 3, COL_TEXT);
-  drawCentered(TR("Display OK if you can read this", "この文字が見えれば表示は正常です"), SCREEN_W / 2, 142, 2, COL_LABEL);
+  tft.beginPage(); do {
+    tft.fillScreen(COL_BG);
+    if (tft.composing()) {
+      tft.page.roundRect(10, 30, SCREEN_W - 20, 150, 20, COL_CARD);
+      tft.page.outline(10, 30, SCREEN_W - 20, 150, 20, COL_EDGE, COL_SHINE);
+      const char* name = HAS_SOUND ? TR("Insect monitor", "虫の音モニター") : TR("Plant monitor", "植物モニター");   // JP48
+      uiDrawGlyphs(tft.page, (SCREEN_W - uiFontTextWidth(name, JP48)) / 2, 42, name, JP48, HAS_SOUND ? COL_CYAN : COL_LIME);     // JP48
+    }
+    drawCentered(TR("Starting...", "起動中…"), SCREEN_W / 2, 104, 3, COL_TEXT);
+    drawCentered(TR("Display OK if you can read this", "この文字が見えれば表示は正常です"), SCREEN_W / 2, 142, 2, COL_LABEL);
+  } while (tft.nextPage());
 }
 
 void drawBootStatus(const String& line, int row) {
@@ -925,25 +867,6 @@ const char* sdErrorShown() {
   if (strcmp(sdError, "cannot open log file") == 0) return "ログファイルを開けません";
   if (strcmp(sdError, "cannot write log header") == 0) return "ヘッダーを書き込めません";
   return sdError;
-}
-
-void drawHomeValue(int i, bool force) {
-  String v = valueText((SensorId)i);
-  if (!force && v == homeValueDrawn[i]) return;
-  homeValueDrawn[i] = v;
-
-  int x, y;
-  buttonRect(i, x, y);
-  tft.setFont(NULL);
-  tft.fillRect(x + 8, y + 38, BTN_W - 16, 40, COL_BG);
-  // Digits in the built-in font; the unit may be Japanese (℃), so it is drawn
-  // separately and the pair is centered together.
-  const char* unit = v != "--" ? SENSOR_UNIT(i) : "";
-  int vw = uiTextWidth(v.c_str(), 4);
-  int uw = *unit ? 8 + uiTextWidth(unit, 4) : 0;
-  int left = x + BTN_W / 2 - (vw + uw) / 2;
-  uiText(v, left, y + 42, 4, COL_TEXT);
-  if (*unit) uiText(unit, left + vw + 8, y + 42, 4, COL_TEXT);
 }
 
 void drawSoundHome();
@@ -972,7 +895,7 @@ void drawDetailValue(bool force) {
     detailValueDrawn = key;
     canvasClear(SCREEN_W - 16, 48, COL_BG);
     int w = canvasNumber(v.c_str(), 6, 40, COL_TEXT);
-    if (v != "--") canvasText(SENSOR_UNIT(detailSensor), 6 + w + 8, 14, 24, SENSOR_COLORS[detailSensor]);
+    if (v != "--") canvasText(SENSOR_UNIT(detailSensor), 6 + w + 8, 16, 24, SENSOR_COLORS[detailSensor]);
     if (detailSensor != SENSOR_SOIL) {
       int px = 24; if (canvasTextWidth(s.c_str(), px) > 250) px = 20;
       canvasText(s.c_str(), SCREEN_W - 20 - canvasTextWidth(s.c_str(), px), (48 - px) / 2, px, color);
@@ -987,9 +910,8 @@ void drawDetailValue(bool force) {
 }
 
 void drawDetail() {
-  tft.beginPage();
+  tft.beginPage(); do {
   tft.fillScreen(COL_BG);
-  tft.setFont(NULL);
   uint16_t accent = SENSOR_COLORS[detailSensor];
   drawBackPill(COL_CARD);
   int titleLeft = BACK_X + BACK_W + 6;
@@ -998,7 +920,7 @@ void drawDetail() {
   drawDetailValue(true);
   drawGraph(true);
   drawClock(true);
-  tft.endPage();
+  } while (tft.nextPage());
 }
 
 void showHome() {
@@ -1030,26 +952,6 @@ static void serviceSound() {}           // sensor board: no microphones
 static const bool soundRunning = false;
 #endif
 #include "BluetoothMonitor.h"
-
-// Draws `str` into a canvas row (ASCII built-in font or Japanese bitmap font).
-static void homeBarText(GFXcanvas16& c, const char* str, int x, int h, uint8_t size, uint16_t col) {
-  if (uiIsAscii(str)) {
-    c.setTextWrap(false); c.setTextSize(size); c.setTextColor(col);
-    c.setCursor(x, (h - 8 * size) / 2); c.print(str);
-  } else {
-    const JPFont& f = uiFontFor(size);
-    uiDrawGlyphs(c, x, (h - f.px) / 2, str, f, col);
-  }
-}
-// One centred line of text drawn off-screen first, so it never flickers.
-// h <= 32 (the canvas height). Shrinks to fit w.
-static void homeLine(const String& text, int x, int y, int w, int h, uint8_t size, uint16_t color) {
-  GFXcanvas16& c = uiCanvas;
-  c.fillRect(0, 0, w, h, COL_BG);
-  const uint8_t used = uiFitSize(text.c_str(), size, w - 4);
-  homeBarText(c, text.c_str(), (w - uiTextWidth(text.c_str(), used)) / 2, h, used, color);
-  tft.drawRGBBitmapStride(x, y, c.getBuffer(), w, h, SCREEN_W);
-}
 
 #include "DesignA.h"
 
@@ -1924,7 +1826,6 @@ void setup() {
   // SDO/MISO is not connected (it would block the touch controller), so the
   // display cannot be read back. If the screen stays white, check the wiring.
   Serial.println("TFT: ILI9488 480x320 initialised (no read-back)");
-  tft.setTextWrap(false);
   drawBootScreen();
 
   Serial.println("Touch: begin");

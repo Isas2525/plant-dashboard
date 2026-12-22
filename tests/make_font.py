@@ -1,4 +1,4 @@
-"""Generate JPFont.h: 1-bit Noto Sans CJK JP glyphs for every character that
+"""Generate JPFont.h: smooth (8-level) Noto Sans CJK JP glyphs for every character that
 appears in a string literal of the sketch, plus printable ASCII."""
 import re, sys
 from PIL import Image, ImageDraw, ImageFont
@@ -9,11 +9,35 @@ OUT = sys.argv[-1]
 MED = '/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc'
 BOLD = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
 # Large, heavy sizes for easy reading: size 2 -> JP20, size 3 -> JP24, size 4+ -> JP32
-SIZES = [('JP20', 20, MED), ('JP24', 24, BOLD), ('JP32', 32, BOLD), ('JP48', 48, BOLD)]
-# JP32 is only used for the unit ℃ next to the big numbers; other characters
-# fall back to JP24/JP20 in UiText.h. Keeping it tiny saves ~25 KB of RAM.
-ONLY = {'JP32': '℃', 'JP48': ''}   # JP48: insect names + lines marked JP48 (big name row)
-THRESH = 110
+SIZES = [('JP20', 20, MED), ('JP24', 24, BOLD), ('JP48', 48, BOLD)]
+ONLY = {'JP48': ''.join(chr(c) for c in range(0x20, 0x7F))}   # + insect names + lines marked JP48
+import collections, heapq
+RUNS = [2, 3, 4, 5, 6, 8, 12, 16, 24, 32]
+
+def tokens(px):
+    """0-7 = one pixel; 8-17 = run of empty pixels; 18-27 = run of full pixels."""
+    out, i = [], 0
+    while i < len(px):
+        v, j = px[i], i
+        while j < len(px) and px[j] == v and j - i < 32: j += 1
+        if v in (0, 7) and j - i >= 2:
+            r = max(k for k, l in enumerate(RUNS) if l <= j - i)
+            out.append((8 if v == 0 else 18) + r); i += RUNS[r]
+        else: out.append(v); i += 1
+    return out
+
+def huffman(freq):
+    heap = [(n, s, [s]) for s, n in sorted(freq.items())]; heapq.heapify(heap); ln = collections.Counter(); k = 1000
+    while len(heap) > 1:
+        a, b = heapq.heappop(heap), heapq.heappop(heap)
+        for s in a[2] + b[2]: ln[s] += 1
+        heapq.heappush(heap, (a[0] + b[0], k, a[2] + b[2])); k += 1
+    order = sorted(ln, key=lambda s: (ln[s], s)); code = prev = 0; codes = {}
+    for s in order:
+        code <<= ln[s] - prev; prev = ln[s]; codes[s] = (code, prev); code += 1
+    count = [0] * 16
+    for s in order: count[ln[s]] += 1
+    return codes, count, order
 
 chars = set(chr(c) for c in range(0x20, 0x7F))
 lit = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
@@ -34,36 +58,35 @@ out = ['#pragma once',
        '// Contains only the characters used in this sketch. Do not edit by hand.',
        f'// Non-ASCII characters: {"".join(nonascii)}',
        '#include <stdint.h>', '',
-       'struct JPGlyph { uint16_t code; uint8_t w, h; int8_t xo, yo; uint8_t adv; uint32_t off; };',
-       'struct JPFont { const JPGlyph* glyphs; uint16_t count; const uint8_t* bitmap; uint8_t px; uint8_t baseline; };',
+       '// Pixels have 8 levels (0 = empty, 7 = full), run-length + Huffman coded; see SmoothCanvas.h.',
+       'struct JPGlyph { uint16_t code; uint8_t w, h; int8_t xo, yo; uint8_t adv; uint16_t off; };',
+       'struct JPFont { const JPGlyph* glyphs; uint16_t count; const uint8_t* bitmap; uint8_t px; uint8_t baseline; const uint8_t* huffCount; const uint8_t* huffSyms; };',
        '']
 total = 0
 for name, px, path in SIZES:
     font = ImageFont.truetype(path, px, index=0)
     base = round(px * 0.86)
-    glyphs, bits = [], []
+    glyphs, rows = [], []
     for ch in (sorted(set(ONLY[name]), key=ord) if name in ONLY else chars):
         adv = round(font.getlength(ch))
         img = Image.new('L', (px * 3, px * 3), 0)
         ImageDraw.Draw(img).text((px, px + base), ch, font=font, fill=255, anchor='ls')
-        bw = img.point(lambda v: 255 if v >= THRESH else 0)
-        box = bw.getbbox()
-        if box is None:   # space
-            glyphs.append((ord(ch), 0, 0, 0, 0, adv, len(bits))); continue
-        x0, y0, x1, y1 = box
-        # keep rows inside the px-tall line box
-        top = max(y0, px); bot = min(y1, px + px)
-        if bot <= top:
-            glyphs.append((ord(ch), 0, 0, 0, 0, adv, len(bits))); continue
-        w, h = x1 - x0, bot - top
-        off = len(bits)
-        for r in range(top, bot):
-            row = 0; nb = (w + 7) // 8
-            for c in range(w):
-                if bw.getpixel((x0 + c, r)): row |= 1 << (nb * 8 - 1 - c)
-            bits += list(row.to_bytes(nb, 'big'))
-        glyphs.append((ord(ch), w, h, x0 - px, top - px - base, adv, off))
+        lv = img.point(lambda v: (v * 7 + 127) // 255)
+        box = lv.getbbox()
+        top, bot = (max(box[1], px), min(box[3], px * 2 + round(px * 0.2))) if box else (0, 0)
+        if bot <= top: glyphs.append((ord(ch), 0, 0, 0, 0, adv, [])); continue
+        w, h = box[2] - box[0], bot - top
+        t = tokens(list(lv.crop((box[0], top, box[2], bot)).tobytes()))
+        glyphs.append((ord(ch), w, h, box[0] - px, top - px - base, adv, t))
+    codes, count, order = huffman(collections.Counter(t for g in glyphs for t in g[6]))
+    bits, done = [], []
+    for g in glyphs:
+        off = len(bits); acc = ''.join(format(codes[t][0], f'0{codes[t][1]}b') for t in g[6]); acc += '0' * (-len(acc) % 8)
+        bits += [int(acc[i:i+8], 2) for i in range(0, len(acc), 8)]; done.append(g[:6] + (off,))
+    glyphs = done; assert len(bits) < 65536
     total += len(bits) + len(glyphs) * 10
+    out.append(f'static const uint8_t {name}_huffCount[16] = {{{",".join(map(str, count))}}};')
+    out.append(f'static const uint8_t {name}_huffSyms[] = {{{",".join(map(str, order))}}};')
     out.append(f'static const uint8_t {name}_bits[] = {{')
     for i in range(0, len(bits), 24):
         out.append('  ' + ','.join(f'0x{b:02X}' for b in bits[i:i+24]) + ',')
@@ -72,7 +95,7 @@ for name, px, path in SIZES:
     for g in glyphs:
         out.append('  {0x%04X,%d,%d,%d,%d,%d,%d},' % g)
     out.append('};')
-    out.append(f'static const JPFont {name} = {{{name}_glyphs, {len(glyphs)}, {name}_bits, {px}, {base}}};')
+    out.append(f'static const JPFont {name} = {{{name}_glyphs, {len(glyphs)}, {name}_bits, {px}, {base}, {name}_huffCount, {name}_huffSyms}};')
     out.append('')
 open(OUT, 'w', encoding='utf-8').write('\n'.join(out) + '\n')
 print(f'~{total/1024:.1f} KB of font data')

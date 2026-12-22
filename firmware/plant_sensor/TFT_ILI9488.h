@@ -20,6 +20,7 @@
 #include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <stdlib.h>
+#include "SmoothCanvas.h"
 
 #ifndef TFT_SWAP_RED_BLUE
 #define TFT_SWAP_RED_BLUE 0
@@ -39,55 +40,82 @@ class TFT_ILI9488 : public Adafruit_GFX {
   // Called between chunks of long transfers (set it to serviceSound in setup).
   void (*idle)() = nullptr;
 
-  // A palette page buffer avoids a visible clear followed by many small draws.
-  // The current HUD uses 11 distinct RGB565 colours, each retained exactly.
+  // A page is composed off-screen and sent in two halves, so there is no visible
+  // clearing. Draw it like this (the drawing code runs once per half):
+  //   tft.beginPage(); do { ...draw everything... } while (tft.nextPage());
   bool enablePageBuffer() {
-    if (!_page) _page = (uint8_t*)malloc((uint32_t)_width * _height / 2);
-    return _page != nullptr;
+    if (!page.px) page.px = (uint8_t*)malloc((uint32_t)_width * HALF);
+    page.W = _width; page.H = HALF;
+    return page.px != nullptr;
   }
+  SmoothCanvas page;
+  bool composing() const { return _composing; }
   bool drawingPage() const { return _composing || _presenting; }
   void beginPage() {
-    if (!_page) return; // allocation failure retains the ordinary drawing path
-    _paletteCount = 0;
+    if (!page.px) return;               // no memory: everything is drawn directly
+    page.oy = 0; page.reset();
+    page.fillRect(0, 0, _width, HALF, 0);
     _composing = true;
   }
-  void endPage() {
-    if (!_composing) return;
-    _composing = false;
-    _presenting = true;
-    startWrite();
-    window(0, 0, _width, _height);
-    const uint32_t total = (uint32_t)_width * _height;
-    uint8_t palKey[16], pal666[16][3];
-    for (uint8_t i = 0; i < _paletteCount; ++i) { palKey[i] = keyOf(_palette[i]); to666(_palette[i], pal666[i]); }
-    for (uint32_t offset = 0; offset < total;) {
-      uint32_t n = total - offset;
-      if (n > CHUNK_PIXELS) n = CHUNK_PIXELS;
-      const int16_t y = offset / _width;             // chunks are whole rows (480)
-      uint32_t p = offset;
-      rowStart(y, 0, n);
-      for (uint32_t i = 0; i < n; ++i, ++p) {
-        const uint8_t packed = _page[p / 2], idx = (p & 1) ? packed >> 4 : packed & 15;
-        if (palKey[idx] < KEYS) backdropPixel(palKey[idx], i, y, &_buf[i * 3]);
-        else { uint8_t* o = &_buf[i * 3]; o[0] = pal666[idx][0]; o[1] = pal666[idx][1]; o[2] = pal666[idx][2]; }
-      }
-      SPI.send(_buf, n * 3);
-      offset += n;
-      if (offset < total && idle) idle();
-    }
-    endWrite();
+  bool nextPage() {
+    if (!_composing) return false;
+    _composing = false; _presenting = true;
+    send(page, 0, 0, _width, HALF, 0, page.oy);
     _presenting = false;
+    if (page.oy) return false;
+    page.oy = HALF; page.reset();
+    page.fillRect(0, HALF, _width, HALF, 0);
+    return _composing = true;
   }
 
+  // Sends part of a canvas to the display (or into the page being composed).
+  void push(SmoothCanvas& c, int16_t sx, int16_t sy, int16_t w, int16_t h, int16_t dx, int16_t dy) {
+    if (dx < 0) { sx -= dx; w += dx; dx = 0; }
+    if (dy < 0) { sy -= dy; h += dy; dy = 0; }
+    if (dx + w > _width) w = _width - dx;
+    if (dy + h > _height) h = _height - dy;
+    if (w <= 0 || h <= 0) return;
+    if (!_composing) { send(c, sx, sy, w, h, dx, dy); return; }
+    if (dy >= page.oy + HALF || dy + h <= page.oy) return;
+    uint8_t map[256]; bool known[256] = {false};
+    for (int16_t r = 0; r < h; ++r) {
+      const int16_t y = dy + r - page.oy;
+      if (y < 0 || y >= HALF) continue;
+      const uint8_t* in = c.px + (sy + r) * c.W + sx;
+      uint8_t* out = page.px + y * page.W + dx;
+      for (int16_t i = 0; i < w; ++i) {
+        const uint8_t v = in[i];
+        if (!known[v]) {
+          known[v] = true;
+          if (v < SmoothCanvas::SOLIDS) map[v] = page.index(c.solid[v]);
+          else { const uint8_t p = (v - SmoothCanvas::SOLIDS) / 6, l = (v - SmoothCanvas::SOLIDS) % 6 + 1;
+                 const uint8_t under = page.index(c.solid[c.pbg[p]]); map[v] = page.mix(under, page.index(c.solid[c.pfg[p]]), l); }
+        }
+        out[i] = map[v];
+      }
+      if ((r & 7) == 7 && idle) idle();
+    }
+  }
   TFT_ILI9488(int8_t cs, int8_t dc, int8_t rst)
       : Adafruit_GFX(NATIVE_W, NATIVE_H), _cs(cs), _dc(dc), _rst(rst) {}
 
+  // One soft-edge pixel straight to the display, over a known colour.
+  void dotOver(int16_t x, int16_t y, uint16_t color, uint8_t a, uint16_t under) {
+    if (x < 0 || y < 0 || x >= _width || y >= _height || !a) return;
+    if (_composing) { page.dot(x, y, page.index(color), a); return; }
+    uint8_t f[3], u[3];
+    rowStart(y, x, 1);
+    rgbAt(color, x, y, f); rgbAt(under, x, y, u);
+    blend(u, f, a);
+    startWrite(); window(x, y, 1, 1); SPI.send(u, 3); endWrite();
+  }
+
   // ---- Backdrop: soft colour clouds behind see-through cards, like the phone app ----
-  // Up to 4 "key" colours (background, card, track, card edge) are not sent as they
+  // Up to 5 "key" colours (background, card, track, card edge, card top light) are not sent as they
   // are: each such pixel takes the backdrop colour of its own position, mixed with
   // white. The display needs 3 bytes per pixel for any colour, so this sends exactly
   // as many bytes as flat grey did.
-  static const uint8_t KEYS = 4;
+  static const uint8_t KEYS = 5;
   static const int16_t MAP_W = 61, MAP_H = 41;      // one colour every 8 pixels
   struct Cloud { int16_t x, y, radius; uint8_t r, g, b; };
   void setBackdrop(const uint16_t* keys, const uint8_t* white, const uint8_t* base, const Cloud* clouds, uint8_t n) {
@@ -201,7 +229,7 @@ class TFT_ILI9488 : public Adafruit_GFX {
   }
   void writePixel(int16_t x, int16_t y, uint16_t color) override {
     if (x < 0 || y < 0 || x >= _width || y >= _height) return;
-    if (_composing) { pagePixel(x, y, paletteIndex(color)); return; }
+    if (_composing) { page.fillRect(x, y, 1, 1, color); return; }
     window(x, y, 1, 1);
     uint8_t px[3];
     const uint8_t k = keyOf(color);
@@ -212,20 +240,7 @@ class TFT_ILI9488 : public Adafruit_GFX {
 
   void writeFillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) override {
     if (!clip(x, y, w, h)) return;
-    if (_composing) {
-      uint8_t index = paletteIndex(color);
-      for (int16_t r = 0; r < h; ++r) {
-        uint32_t p = (uint32_t)(y + r) * _width + x;
-        int16_t left = w;
-        if (p & 1) { pagePixel(x, y + r, index); ++p; --left; }
-        uint32_t pairs = left / 2;
-        memset(_page + p / 2, index | (index << 4), pairs);
-        p += pairs * 2;
-        if (left & 1) _page[p / 2] = (_page[p / 2] & 0xF0) | index;
-        if ((r & 7) == 7 && idle) idle();
-      }
-      return;
-    }
+    if (_composing) { page.fillRect(x, y, w, h, color); return; }
     window(x, y, w, h);
     const uint8_t k = keyOf(color);
     if (k < KEYS) pushBackdrop(k, x, y, w, h);
@@ -250,85 +265,56 @@ class TFT_ILI9488 : public Adafruit_GFX {
   }
   void fillScreen(uint16_t color) override { fillRect(0, 0, _width, _height, color); }
 
-  // Block transfer of a 16-bit image (SOUND screen text rows, Japanese text).
-  void drawRGBBitmap(int16_t x, int16_t y, uint16_t* bitmap, int16_t w, int16_t h) {
-    drawRGBBitmapStride(x, y, bitmap, w, h, w);
-  }
-
-  // Same, but each source row is `stride` pixels long (only the first w are sent).
-  void drawRGBBitmapStride(int16_t x, int16_t y, uint16_t* bitmap, int16_t w, int16_t h, int16_t stride) {
-    if (w <= 0 || h <= 0) return;
-    if (_composing) {
-      for (int16_t r = 0; r < h; ++r) {
-        for (int16_t c = 0; c < w; ++c)
-          if (x+c >= 0 && y+r >= 0 && x+c < _width && y+r < _height)
-            pagePixel(x+c, y+r, paletteIndex(bitmap[(int32_t)r*stride+c]));
-        if ((r & 7) == 7 && idle) idle();
-      }
-      return;
-    }
-    if (x < 0 || y < 0 || x + w > _width || y + h > _height) {
-      startWrite();                                       // rare: clip pixel by pixel
-      for (int16_t r = 0; r < h; r++)
-        for (int16_t c = 0; c < w; c++) writePixel(x + c, y + r, bitmap[(int32_t)r * stride + c]);
-      endWrite();
-      return;
-    }
-    startWrite();
-    window(x, y, w, h);
-    uint16_t last = bitmap[0];
-    uint8_t lastKey = keyOf(last), last666[3];
-    to666(last, last666);
-    for (int16_t r = 0; r < h; r++) {
-      const uint16_t* row = bitmap + (int32_t)r * stride;
-      for (int16_t done = 0; done < w;) {
-        int16_t n = w - done;
-        if (n > (int16_t)CHUNK_PIXELS) n = CHUNK_PIXELS;
-        if (done == 0) rowStart(y + r, x, w);
-        for (int16_t i = 0; i < n; i++) {
-          const uint16_t c = row[done + i];
-          if (c != last) { last = c; lastKey = keyOf(c); to666(c, last666); }
-          uint8_t* o = &_buf[i * 3];
-          if (lastKey < KEYS) backdropPixel(lastKey, x + done + i, y + r, o);
-          else { o[0] = last666[0]; o[1] = last666[1]; o[2] = last666[2]; }
-        }
-        SPI.send(_buf, (uint32_t)n * 3);
-        done += n;
-      }
-      if (r + 1 < h && idle) idle();
-    }
-    endWrite();
-  }
-
  private:
+  static const int16_t HALF = NATIVE_W / 2;
   static const uint32_t CHUNK_PIXELS = 480;   // one full row per transfer
 
   int8_t _cs, _dc, _rst;
   uint8_t _depth = 0;
   SPISettings _settings;
   uint8_t _buf[CHUNK_PIXELS * 3];
-  uint8_t* _page = nullptr;
-  uint16_t _palette[16];
-  uint8_t _paletteCount = 0;
   bool _composing = false, _presenting = false;
-  uint8_t paletteIndex(uint16_t color) {
-    for (uint8_t i = 0; i < _paletteCount; ++i) if (_palette[i] == color) return i;
-    if (_paletteCount < 16) { _palette[_paletteCount] = color; return _paletteCount++; }
-    // Future artwork with >16 colours uses its nearest palette colour.
-    uint32_t best = 0xFFFFFFFF; uint8_t selected = 0;
-    for (uint8_t i = 0; i < 16; ++i) {
-      int r = (color >> 11) - (_palette[i] >> 11);
-      int g = ((color >> 5) & 63) - ((_palette[i] >> 5) & 63);
-      int b = (color & 31) - (_palette[i] & 31);
-      uint32_t d = 4*r*r + g*g + 4*b*b;
-      if (d < best) { best=d; selected=i; }
-    }
-    return selected;
+
+  // Mix step a (1..6 of 7) of colour f over u.
+  static inline void blend(uint8_t* u, const uint8_t* f, uint8_t a) {
+    static const uint8_t part[8] = {0, 37, 73, 110, 146, 183, 219, 255};
+    const int k = part[a];
+    for (uint8_t q = 0; q < 3; ++q) u[q] = (uint8_t)(u[q] + (((f[q] - u[q]) * k) >> 8));
   }
-  void pagePixel(int16_t x, int16_t y, uint8_t index) {
-    uint32_t p = (uint32_t)y * _width + x;
-    uint8_t& packed = _page[p / 2];
-    packed = (p & 1) ? (packed & 15) | (index << 4) : (packed & 0xF0) | index;
+  void rgbAt(uint16_t color, int16_t x, int16_t y, uint8_t* o) {
+    const uint8_t k = keyOf(color);
+    if (k < KEYS) backdropPixel(k, x, y, o); else to666(color, o);
+  }
+  struct Look { uint8_t key, rgb[3]; };             // key < KEYS: take the backdrop
+  void send(const SmoothCanvas& c, int16_t sx, int16_t sy, int16_t w, int16_t h, int16_t dx, int16_t dy) {
+    Look look[SmoothCanvas::SOLIDS];
+    for (uint8_t i = 0; i < c.nSolid; ++i) { look[i].key = keyOf(c.solid[i]); to666(c.solid[i], look[i].rgb); }
+    startWrite();
+    window(dx, dy, w, h);
+    uint32_t n = 0;
+    for (int16_t r = 0; r < h; ++r) {
+      const uint8_t* in = c.px + (sy + r) * c.W + sx;
+      const int16_t y = dy + r;
+      rowStart(y, dx, w);
+      for (int16_t i = 0; i < w; ++i) {
+        uint8_t v = in[i], *o = &_buf[n * 3];
+        const int16_t x = dx + i;
+        if (v < SmoothCanvas::SOLIDS) paint(look[v], x, y, o);
+        else {
+          v -= SmoothCanvas::SOLIDS;
+          uint8_t f[3];
+          paint(look[c.pbg[v / 6]], x, y, o); paint(look[c.pfg[v / 6]], x, y, f);
+          blend(o, f, v % 6 + 1);
+        }
+        if (++n == CHUNK_PIXELS) { SPI.send(_buf, n * 3); n = 0; if (idle) idle(); }
+      }
+    }
+    if (n) SPI.send(_buf, n * 3);
+    endWrite();
+  }
+  inline void paint(const Look& l, int16_t x, int16_t y, uint8_t* o) {
+    if (l.key < KEYS) backdropPixel(l.key, x, y, o);
+    else { o[0] = l.rgb[0]; o[1] = l.rgb[1]; o[2] = l.rgb[2]; }
   }
 
   uint8_t (*_map)[MAP_W][3] = nullptr;

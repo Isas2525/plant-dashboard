@@ -1,0 +1,23 @@
+v21 (2026-12-22) - upload to BOTH boards. The phone app stays at 2.3.
+=====================================================================
+FIXED
+- Sound board: the grey stripe under 虫なし. It was the empty confidence bar. The bar
+  now only shows when there is a result.
+- Sound board: thin leftovers of the text could stay above / below the bar when the
+  result changed. The whole row is now cleaned.
+- A long warning on the sensor board could run off the right edge.
+
+SMOOTH DRAWING (new file SmoothCanvas.h)
+- Letters, numbers, corners, icons, dots, bars and graph lines have soft edges in
+  8 steps, the way a PC or phone draws them. Until now every dot was fully on or off.
+- One smooth font for English and Japanese (the blocky built-in font is gone).
+- Rounded bars, a light top edge on the cards, graph on a glass panel with a light
+  area under the line.
+
+SPEED (simulator, 8 MHz): same as v20. CO2 0.35 s, soil 1.4 s, page 0.46 s, mic bars
+2.7 ms per frame. Extra processor time for the soft edges is not in those numbers.
+MEMORY: about the same free memory for the mics as v20 (letters +48 KB, drawing
+buffer -46 KB).
+Unchanged: insect AI, Bluetooth, sensor reading.
+
+New text in the sketch needs the font regenerated: tests/make_font.py in the repo.
