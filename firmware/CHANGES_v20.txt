@@ -1,0 +1,18 @@
+v20 (2026-12-22) - upload to BOTH boards. The phone app stays at 2.3.
+=====================================================================
+NEW LOOK (same layout, same buttons)
+- Soft colour clouds behind see-through cards with a thin light edge, like the
+  glass design of the phone app. Brighter text and value colours.
+- Sound board: coloured card titles, one colour per microphone, coloured dots in
+  the "heard recently" list (green = insect, orange = other sound), white names.
+- Long names in that list now fit (they were cut off).
+
+SPEED
+- The display needs 3 bytes per pixel for any colour, so the new look sends exactly
+  as much data as the flat grey did. Value times in the simulator are the same as v19.
+- Mixing the colours costs the processor a little: about 3 ms for one number and
+  about 0.06 s when a whole page opens (estimates from the compiled code).
+- It uses 7.5 KB of memory.
+
+To change the colours: uiBackdrop() in DesignBase.h.
+Unchanged: insect AI, Bluetooth, sensor reading, live values.

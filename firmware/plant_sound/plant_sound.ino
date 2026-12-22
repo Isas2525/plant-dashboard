@@ -148,20 +148,20 @@ static_assert(SOIL_RAW_DRY > SOIL_RAW_WATER, "Dry ADC must exceed wet ADC");
 
 // "Soft cards" colours (RGB565): dark slate background, cards a little lighter,
 // one soft accent per sensor, green / amber / red for status.
-#define COL_BG         0x10A3
-#define COL_TEXT       0xF79D
-#define COL_CYAN       0x865B   // also the humidity accent and the record button
-#define COL_CYAN_SOFT  0xF79D
-#define COL_MAGENTA    0xB53C   // also the CO2 accent
-#define COL_LIME       0xAEAF   // also the soil accent
-#define COL_AMBER      0xF5A8
+#define COL_BG         0x0944
+#define COL_TEXT       0xFFFF
+#define COL_CYAN       0x66DF   // also the humidity accent and the record button
+#define COL_CYAN_SOFT  0xFFFF
+#define COL_MAGENTA    0xCD9F   // also the CO2 accent
+#define COL_LIME       0xB7AD   // also the soil accent
+#define COL_AMBER      0xFE48
 #define COL_SOIL       COL_LIME
-#define COL_TEMP       0xEDD0
+#define COL_TEMP       0xFDAD
 #define COL_HUM        COL_CYAN
 #define COL_CO2        COL_MAGENTA
-#define COL_OK         0x6E4F
+#define COL_OK         0x6751
 #define COL_WARN       COL_AMBER
-#define COL_BAD        0xF36C
+#define COL_BAD        0xFCB0
 
 // SPI mode 3, 18-bit colour and chunked transfers live in TFT_ILI9488.h.
 TFT_ILI9488 tft(TFT_CS, TFT_DC, TFT_RST);
@@ -357,8 +357,8 @@ char logName[12] = LOG_NAME;  // log.csv, or log1.csv..log9.csv (see sdPrepare)
 int16_t colTop[PLOT_COLS];
 int16_t colBot[PLOT_COLS];
 
-#define COL_GRID   0x29C8
-#define COL_LABEL  0x9513
+#define COL_GRID   0x2AEA
+#define COL_LABEL  0xC73A
 #include "DesignBase.h"
 
 // ---------------------------------------------------------------------------
@@ -1918,6 +1918,7 @@ void setup() {
   tftMHz = loadTftMHz();
   Serial.print("TFT: begin at "); Serial.print(tftMHz); Serial.println(" MHz");
   tft.begin((uint32_t)tftMHz * 1000000UL);
+  uiBackdrop();
   Serial.println(tft.enablePageBuffer() ? "TFT: buffered page transitions enabled (75 KB)" : "TFT: page buffer unavailable; direct drawing");
   if (HAS_SOUND) tft.idle = serviceSound;   // keep draining audio during long screen redraws
   // SDO/MISO is not connected (it would block the touch controller), so the

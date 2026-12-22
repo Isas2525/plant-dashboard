@@ -269,6 +269,8 @@ static void testNameFits() {
       if (w > NC_W - 32 && !(uiIsAscii(name.c_str()) && (int)name.length() * 18 <= NC_W - 32)) { bad++; printf("   name too wide: %s %d px\n", name.c_str(), w); }
       if (uiIsAscii(sub.c_str()) ? (int)sub.length() * 12 > NC_W - 32 : canvasTextWidth(sub.c_str(), 20) > NC_W - 32) { bad++; printf("   sub too wide: %s\n", sub.c_str()); }
     }
+    for (int k = 1; k < IM_NCLASS; ++k) { const char* nm = TR(insectNames[k], insectNamesJa[k]); const int px = canvasTextWidth(nm, 24) <= RL_W - 16 - 84 ? 24 : 20; ++n;
+      if (canvasTextWidth(nm, px) > RL_W - 16 - 82) { bad++; printf("   recent name too wide: %s %d px\n", nm, canvasTextWidth(nm, px)); } }
     const uint8_t sets[3][3] = {{9, 15, 5}, {16, 15, 2}, {13, 14, 3}};
     for (auto& st : sets) for (int m = 2; m <= 3; ++m) {
       insectLabel = 0; insectMaybeN = m; buzzLabel = 0; for (int i = 0; i < m; ++i) insectMaybe[i] = st[i];
@@ -400,6 +402,22 @@ static void testPhoneLink() {
 #endif
 }
 
+static double lum(uint32_t c) { double v[3] = {(c >> 16 & 255) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0}; for (double& x : v) x = x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; }
+static void testColours() {
+  tft.fillScreen(COL_CARD); double worst = 0; for (int y = 0; y < 320; ++y) for (int x = 0; x < 480; ++x) worst = std::max(worst, lum(g_lcd.fb[y * 480 + x]));
+  struct { const char* n; uint16_t c; } t[] = {{"text", COL_TEXT}, {"label", COL_LABEL}, {"soil", COL_SOIL}, {"temp", COL_TEMP}, {"hum", COL_HUM}, {"co2", COL_CO2}, {"ok", COL_OK}, {"warn", COL_WARN}, {"bad", COL_BAD}};
+  double lo = 99; const char* who = ""; for (auto& q : t) { const uint32_t rgb = (uint32_t)((q.c >> 11) * 255 / 31) << 16 | (uint32_t)((q.c >> 5 & 63) * 255 / 63) << 8 | (q.c & 31) * 255 / 31; const double r = (lum(rgb) + 0.05) / (worst + 0.05); if (r < lo) { lo = r; who = q.n; } }
+  check("every text colour is readable on the brightest part of a card (3:1 for this text size)", lo >= 3.0, fmt("lowest %.1f:1 (%s)", lo, who));
+  uint64_t b0 = g_lcd.bytes; tft.fillRect(20, 60, 172, 38, COL_CARD); const uint64_t glass = g_lcd.bytes - b0; b0 = g_lcd.bytes; tft.fillRect(20, 60, 172, 38, 0x1925); const uint64_t flat = g_lcd.bytes - b0;
+  check("glass sends no more data than flat grey", glass == flat, fmt("%llu vs %llu bytes", (unsigned long long)glass, (unsigned long long)flat));
+  // a part drawn again must match its surroundings exactly (no visible patch)
+  tft.fillScreen(COL_CARD); auto ref = g_lcd.fb; tft.fillRect(33, 47, 171, 39, COL_CARD); canvasClear(172, 38, COL_CARD); canvasPush(15, 151, 172, 38); for (int i = 0; i < 40; ++i) tft.drawPixel(300 + i, 200 + i, COL_CARD); tft.drawFastVLine(401, 20, 280, COL_CARD);
+  tft.beginPage(); tft.fillScreen(COL_CARD); tft.endPage();
+  int diff = 0; for (size_t i = 0; i < ref.size(); ++i) diff += ref[i] != g_lcd.fb[i];
+  check("redrawn parts match the backdrop pixel for pixel", diff == 0, fmt("%d different", diff));
+  showHome();
+}
+
 int main() {
   for (int i = 0; i < 64; i++) g_pin[i] = 1;
   g_millis = 1000;
@@ -475,6 +493,7 @@ int main() {
   check("mic bar rises fast and falls slowly", up >= 28 && down > 8, fmt("after 90 ms up: %d px, then 90 ms down: %d px", up, down));
   soundRunning = false; soundArmed = false;
 #endif
+  testColours();
   testPhoneLink();
   testSpeed();
   check("no LCD protocol errors on any screen", lcdErrors() == 0);

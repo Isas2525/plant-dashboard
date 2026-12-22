@@ -547,6 +547,7 @@ static void drawSoundLive(bool force) {
     const uint16_t color = clipped ? COL_BAD : micColors[ch];
     if (force) {
       tft.fillRoundRect(x - 6, SOUND_BAR_TOP - 6, SOUND_BAR_W + 12, SOUND_BAR_H + 12, 10, COL_CARD);
+      tft.drawRoundRect(x - 6, SOUND_BAR_TOP - 6, SOUND_BAR_W + 12, SOUND_BAR_H + 12, 10, COL_EDGE);
       tft.fillRect(x, SOUND_BAR_TOP, SOUND_BAR_W, SOUND_BAR_H, COL_GRID);
       drawCentered(micNames[ch], center, SOUND_NAME_Y, 3, micColors[ch]);
       soundMeterHeight[ch] = 0;
@@ -570,6 +571,7 @@ static void drawSoundLive(bool force) {
   soundTextRow(3, SOUND_ROW_WIDE_W, label, 8, SOUND_LABEL_Y, 3, COL_CYAN, force);
   if (force) {
     tft.fillRoundRect(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_CARD);
+    tft.drawRoundRect(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_EDGE);
     tft.fillRoundRect(SOUND_BTN_RIGHT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_CYAN);
   }
   const String left = soundRecording ? TR("LABEL LOCKED", "ラベル固定") : TR("NEXT LABEL", "次のラベル");

@@ -58,13 +58,18 @@ class TFT_ILI9488 : public Adafruit_GFX {
     startWrite();
     window(0, 0, _width, _height);
     const uint32_t total = (uint32_t)_width * _height;
+    uint8_t palKey[16], pal666[16][3];
+    for (uint8_t i = 0; i < _paletteCount; ++i) { palKey[i] = keyOf(_palette[i]); to666(_palette[i], pal666[i]); }
     for (uint32_t offset = 0; offset < total;) {
       uint32_t n = total - offset;
       if (n > CHUNK_PIXELS) n = CHUNK_PIXELS;
-      for (uint32_t i = 0; i < n; ++i) {
-        uint32_t p = offset + i;
-        uint8_t packed = _page[p / 2];
-        to666(_palette[(p & 1) ? packed >> 4 : packed & 15], &_buf[i * 3]);
+      const int16_t y = offset / _width;             // chunks are whole rows (480)
+      uint32_t p = offset;
+      rowStart(y, 0, n);
+      for (uint32_t i = 0; i < n; ++i, ++p) {
+        const uint8_t packed = _page[p / 2], idx = (p & 1) ? packed >> 4 : packed & 15;
+        if (palKey[idx] < KEYS) backdropPixel(palKey[idx], i, y, &_buf[i * 3]);
+        else { uint8_t* o = &_buf[i * 3]; o[0] = pal666[idx][0]; o[1] = pal666[idx][1]; o[2] = pal666[idx][2]; }
       }
       SPI.send(_buf, n * 3);
       offset += n;
@@ -76,6 +81,31 @@ class TFT_ILI9488 : public Adafruit_GFX {
 
   TFT_ILI9488(int8_t cs, int8_t dc, int8_t rst)
       : Adafruit_GFX(NATIVE_W, NATIVE_H), _cs(cs), _dc(dc), _rst(rst) {}
+
+  // ---- Backdrop: soft colour clouds behind see-through cards, like the phone app ----
+  // Up to 4 "key" colours (background, card, track, card edge) are not sent as they
+  // are: each such pixel takes the backdrop colour of its own position, mixed with
+  // white. The display needs 3 bytes per pixel for any colour, so this sends exactly
+  // as many bytes as flat grey did.
+  static const uint8_t KEYS = 4;
+  static const int16_t MAP_W = 61, MAP_H = 41;      // one colour every 8 pixels
+  struct Cloud { int16_t x, y, radius; uint8_t r, g, b; };
+  void setBackdrop(const uint16_t* keys, const uint8_t* white, const uint8_t* base, const Cloud* clouds, uint8_t n) {
+    if (!_map) _map = (uint8_t(*)[MAP_W][3])malloc(MAP_H * MAP_W * 3);
+    if (!_map) return;                              // no memory: plain colours
+    for (int16_t j = 0; j < MAP_H; ++j)
+      for (int16_t i = 0; i < MAP_W; ++i) {
+        float c[3] = {(float)base[0], (float)base[1], (float)base[2]};
+        for (uint8_t k = 0; k < n; ++k) {
+          const float dx = (i * 8 - clouds[k].x) / (float)clouds[k].radius, dy = (j * 8 - clouds[k].y) / (float)clouds[k].radius;
+          const float a = expf(-(dx * dx + dy * dy) * 2.0f);
+          c[0] += (clouds[k].r - c[0]) * a; c[1] += (clouds[k].g - c[1]) * a; c[2] += (clouds[k].b - c[2]) * a;
+        }
+        for (uint8_t q = 0; q < 3; ++q) _map[j][i][q] = (uint8_t)(c[q] + 0.5f);
+      }
+    for (uint8_t k = 0; k < KEYS; ++k) { _key[k] = keys[k]; _white[k] = white[k]; }
+    _backdrop = true;
+  }
 
   // Change the SPI clock at run time (screen-speed self-test).
   void setSpeed(uint32_t spiHz) { _settings = SPISettings(spiHz, MSBFIRST, SPI_MODE3); }
@@ -174,7 +204,9 @@ class TFT_ILI9488 : public Adafruit_GFX {
     if (_composing) { pagePixel(x, y, paletteIndex(color)); return; }
     window(x, y, 1, 1);
     uint8_t px[3];
-    to666(color, px);
+    const uint8_t k = keyOf(color);
+    if (k < KEYS) { rowStart(y, x, 1); backdropPixel(k, x, y, px); }
+    else to666(color, px);
     SPI.send(px, 3);
   }
 
@@ -195,7 +227,9 @@ class TFT_ILI9488 : public Adafruit_GFX {
       return;
     }
     window(x, y, w, h);
-    pushColor(color, (uint32_t)w * h);
+    const uint8_t k = keyOf(color);
+    if (k < KEYS) pushBackdrop(k, x, y, w, h);
+    else pushColor(color, (uint32_t)w * h);
   }
   void writeFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) override {
     writeFillRect(x, y, w, 1, color);
@@ -242,12 +276,22 @@ class TFT_ILI9488 : public Adafruit_GFX {
     }
     startWrite();
     window(x, y, w, h);
+    uint16_t last = bitmap[0];
+    uint8_t lastKey = keyOf(last), last666[3];
+    to666(last, last666);
     for (int16_t r = 0; r < h; r++) {
       const uint16_t* row = bitmap + (int32_t)r * stride;
       for (int16_t done = 0; done < w;) {
         int16_t n = w - done;
         if (n > (int16_t)CHUNK_PIXELS) n = CHUNK_PIXELS;
-        for (int16_t i = 0; i < n; i++) to666(row[done + i], &_buf[i * 3]);
+        if (done == 0) rowStart(y + r, x, w);
+        for (int16_t i = 0; i < n; i++) {
+          const uint16_t c = row[done + i];
+          if (c != last) { last = c; lastKey = keyOf(c); to666(c, last666); }
+          uint8_t* o = &_buf[i * 3];
+          if (lastKey < KEYS) backdropPixel(lastKey, x + done + i, y + r, o);
+          else { o[0] = last666[0]; o[1] = last666[1]; o[2] = last666[2]; }
+        }
         SPI.send(_buf, (uint32_t)n * 3);
         done += n;
       }
@@ -285,6 +329,57 @@ class TFT_ILI9488 : public Adafruit_GFX {
     uint32_t p = (uint32_t)y * _width + x;
     uint8_t& packed = _page[p / 2];
     packed = (p & 1) ? (packed & 15) | (index << 4) : (packed & 0xF0) | index;
+  }
+
+  uint8_t (*_map)[MAP_W][3] = nullptr;
+  bool _backdrop = false;
+  uint16_t _key[KEYS];
+  uint8_t _white[KEYS];
+  uint16_t _row[KEYS][MAP_W][3];     // map colours of the current pixel row (x 8), per key
+  uint8_t _rowReady = 0;             // bit per key
+  int16_t _rowY = 0, _rowI0 = 0, _rowI1 = 0;
+
+  uint8_t keyOf(uint16_t c) const {
+    if (_backdrop) for (uint8_t k = 0; k < KEYS; ++k) if (_key[k] == c) return k;
+    return KEYS;
+  }
+  void rowStart(int16_t y, int16_t x, int16_t w) {
+    _rowReady = 0; _rowY = y; _rowI0 = x >> 3; _rowI1 = ((x + w - 1) >> 3) + 1;
+  }
+  void rowPrepare(uint8_t k) {
+    const int16_t j = _rowY >> 3, f = _rowY & 7;
+    const int white = _white[k];
+    for (int16_t i = _rowI0; i <= _rowI1; ++i)
+      for (uint8_t q = 0; q < 3; ++q) {
+        const int a = _map[j][i][q], b = _map[j + 1][i][q];
+        const int v = a * 8 + (b - a) * f;
+        _row[k][i][q] = (uint16_t)(v + (((2040 - v) * white) >> 8));
+      }
+    _rowReady |= 1 << k;
+  }
+  // Blends between map colours; the 4 x 4 pattern hides the steps of 18-bit colour.
+  inline void backdropPixel(uint8_t k, int16_t x, int16_t y, uint8_t* o) {
+    static const uint8_t bayer[4][4] = {{0, 128, 32, 160}, {192, 64, 224, 96}, {48, 176, 16, 144}, {240, 112, 208, 80}};
+    if (!(_rowReady & (1 << k))) rowPrepare(k);
+    const uint16_t* a = _row[k][x >> 3];
+    const uint16_t* b = a + 3;
+    const int f = x & 7, d = bayer[y & 3][x & 3];
+    o[0] = (uint8_t)(((a[0] * 8 + (b[0] - a[0]) * f + d) >> 6) & 0xFC);
+    o[1] = (uint8_t)(((a[1] * 8 + (b[1] - a[1]) * f + d) >> 6) & 0xFC);
+    o[2] = (uint8_t)(((a[2] * 8 + (b[2] - a[2]) * f + d) >> 6) & 0xFC);
+  }
+  // Inside a startWrite/endWrite pair, right after window(). Fills the send buffer
+  // across rows, so narrow areas still go out in big blocks.
+  void pushBackdrop(uint8_t k, int16_t x, int16_t y, int16_t w, int16_t h) {
+    uint32_t n = 0;
+    for (int16_t r = 0; r < h; ++r) {
+      rowStart(y + r, x, w);
+      for (int16_t c = 0; c < w; ++c) {
+        backdropPixel(k, x + c, y + r, &_buf[n * 3]);
+        if (++n == CHUNK_PIXELS) { SPI.send(_buf, n * 3); n = 0; if (idle) idle(); }
+      }
+    }
+    if (n) SPI.send(_buf, n * 3);
   }
 
   static void to666(uint16_t c, uint8_t* out) {

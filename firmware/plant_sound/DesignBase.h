@@ -11,14 +11,36 @@
 // block, so nothing flickers and a frame costs 10-60 KB.
 #include <Fonts/FreeSansBold24pt7b.h>
 
-#define COL_CARD   0x1925
-#define COL_DARK   0x10E2   // text on coloured pills
+// COL_BG, COL_CARD, COL_GRID and COL_EDGE are "key" colours: the display driver shows
+// the colour clouds of uiBackdrop() there, mixed with a little white (see-through glass).
+#define COL_CARD   0x2227
+#define COL_EDGE   0x5C4F   // thin light line around a card
+#define COL_DARK   0x0903   // text on coloured pills
 #define COL_PRESS  0x3A4B   // card while a finger is on it
-#define COL_REC    0xD9E7   // the red dot on the record button
+#define COL_REC    0xE987   // the red dot on the record button
 
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
+// Same colours as the glass design of the phone app, a little deeper for this panel.
+static void uiBackdrop() {
+  static const uint16_t keys[4] = {COL_BG, COL_CARD, COL_GRID, COL_EDGE};
+  static const uint8_t white[4] = {0, 20, 52, 90};              // of 256
+  static const uint8_t base[3] = {8, 30, 26};
+#if HAS_SOUND
+  static const TFT_ILI9488::Cloud clouds[] = {{60, 20, 300, 10, 82, 94}, {470, 60, 260, 62, 44, 138},
+                                              {150, 340, 260, 10, 84, 54}, {480, 330, 190, 116, 46, 48}};
+#else
+  static const TFT_ILI9488::Cloud clouds[] = {{30, 10, 300, 8, 88, 48}, {470, 60, 270, 8, 70, 112},
+                                              {210, 350, 250, 66, 46, 138}, {490, 330, 180, 108, 64, 14}};
+#endif
+  tft.setBackdrop(keys, white, base, clouds, 4);
+}
+// A see-through card with a thin light edge.
+static void uiCard(int x, int y, int w, int h, int r) {
+  tft.fillRoundRect(x, y, w, h, r, COL_CARD);
+  tft.drawRoundRect(x, y, w, h, r, COL_EDGE);
+}
 static uint16_t blend565(uint16_t a, uint16_t b, float t) {   // t = 0 -> a, 1 -> b
   if (t <= 0) return a;
   if (t >= 1) return b;
@@ -152,7 +174,7 @@ void drawTopTime(bool force) {
   canvasPush(x0, 5, w, 30);
 }
 static void drawLangPill() {
-  tft.fillRoundRect(TB_LANG_X, TB_LANG_Y, TB_LANG_W, TB_LANG_H, 13, COL_CARD);
+  uiCard(TB_LANG_X, TB_LANG_Y, TB_LANG_W, TB_LANG_H, 13);
   uiText(uiLang == LANG_JA ? "EN" : "JP", TB_LANG_X + TB_LANG_W / 2, TB_LANG_Y + 5, 2, COL_TEXT, ALIGN_CENTER, COL_CARD);
 }
 static bool langHit(int x, int y) { return x >= TB_LANG_X - 6 && x < TB_LANG_X + TB_LANG_W + 6 && y < HOME_TOP; }

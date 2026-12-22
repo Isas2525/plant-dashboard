@@ -137,6 +137,7 @@ static void drawHomeMessage(const String& text, uint16_t color, float fade) {
   const int rx = 10, ry = 278, rw = 460, rh = 34;
   canvasClear(rw, rh, COL_BG);
   uiCanvas.fillRoundRect(0, 0, rw, rh, 17, COL_CARD);
+  uiCanvas.drawRoundRect(0, 0, rw, rh, 17, COL_EDGE);
   const uint16_t tc = blend565(COL_CARD, COL_TEXT, fade), dc = blend565(COL_CARD, color, fade);
   uiCanvas.fillCircle(20, 17, 6, dc);
   const int room = rw - 50;
@@ -147,8 +148,8 @@ static void drawHomeMessage(const String& text, uint16_t color, float fade) {
 
 static void drawSensorCard(int i) {
   int x, y; cardRect(i, x, y);
-  tft.fillRoundRect(x, y, CARD_W, CARD_H, 12, COL_CARD);
-  tft.fillRoundRect(x, y + 12, 5, CARD_H - 24, 2, SENSOR_COLORS[i]);
+  uiCard(x, y, CARD_W, CARD_H, 14);
+  tft.fillRoundRect(x, y + 14, 5, CARD_H - 28, 2, SENSOR_COLORS[i]);
   uiText(SENSOR_TAG(i), x + 18, y + 8, 2, SENSOR_COLORS[i], ALIGN_LEFT, COL_CARD);
   bool valid; float v = sensorValue((SensorId)i, valid);
   numAnim[i] = {v, v, v, 0, false, valid};
@@ -334,11 +335,15 @@ static void drawHeardRow(int k, int dx, float fade) {
   canvasClear(rw, rh, COL_CARD);
   if (k < heardN) {
     const Heard& h = heard[k];
-    const uint16_t tc = blend565(COL_CARD, COL_LABEL, fade);
-    const uint16_t nc = blend565(COL_CARD, k == 0 ? COL_TEXT : 0xCE59, fade);
+    const uint16_t kind = insectIsInsect(h.label) ? COL_LIME : COL_TEMP;      // insect / other sound
+    const uint16_t tc = blend565(COL_CARD, COL_HUM, fade);
+    const uint16_t nc = blend565(COL_CARD, COL_TEXT, fade);
+    uiCanvas.fillCircle(74 + dx, 15, 4, blend565(COL_CARD, kind, fade));
     uiCanvas.setFont(&FreeSansBold12pt7b); uiCanvas.setTextSize(1); uiCanvas.setTextColor(tc);
     uiCanvas.setCursor(6 + dx, 22); uiCanvas.print(h.time); uiCanvas.setFont(NULL);
-    canvasText(TR(insectNames[h.label], insectNamesJa[h.label]), 80 + dx, 3, 24, nc);
+    const char* nm = TR(insectNames[h.label], insectNamesJa[h.label]);
+    const int px = canvasTextWidth(nm, 24) <= rw - 84 ? 24 : 20;      // long names one size smaller
+    canvasText(nm, 82 + dx, (rh - px) / 2, px, nc);
   } else if (k == 0) {
     canvasText(TR("Nothing yet", "まだありません"), 6, 5, 20, COL_LABEL);
   }
@@ -371,17 +376,18 @@ static void micWord(String& w, uint16_t& c) {
 }
 #define MB_Y (MC_Y + 34)
 #define MB_H 38
+static const uint16_t MIC_COLORS[4] = {COL_CYAN, COL_LIME, COL_AMBER, COL_MAGENTA};   // as on the recorder screen
 static void drawMics(bool force) {
   const bool live = soundRunning && !soundFault && millis() - soundLastData < 1000;
   const uint32_t now = millis();
   for (int ch = 0; ch < 4; ++ch) {
     const int x = MC_X + 14 + ch * 38;
-    if (force) { tft.fillRoundRect(x, MB_Y, 26, MB_H, 4, COL_GRID); micDrawnH[ch] = 0; micDrawnC[ch] = COL_HUM; micShown[ch] = 0; }
+    if (force) { tft.fillRoundRect(x, MB_Y, 26, MB_H, 4, COL_GRID); micDrawnH[ch] = 0; micDrawnC[ch] = MIC_COLORS[ch]; micShown[ch] = 0; }
     const float target = live ? constrain((soundDb[ch] + 90) / 90.0f, 0.0f, 1.0f) : 0;
     micShown[ch] += (target - micShown[ch]) * (target > micShown[ch] ? 0.6f : 0.18f);   // fast up, slow down
     const int h = (int)(micShown[ch] * (MB_H - 4) + 0.5f);
     const bool clipped = live && soundClipUntil[ch] && (int32_t)(soundClipUntil[ch] - now) > 0;
-    const uint16_t c = clipped ? COL_BAD : COL_HUM;
+    const uint16_t c = clipped ? COL_BAD : MIC_COLORS[ch];
     const int bottom = MB_Y + MB_H - 2;
     if (c != micDrawnC[ch] && h) tft.fillRect(x + 2, bottom - h, 22, h, c);
     else if (h > micDrawnH[ch]) tft.fillRect(x + 2, bottom - h, 22, h - micDrawnH[ch], c);
@@ -409,8 +415,8 @@ void drawSoundHome() {
   tft.beginPage();
   tft.fillScreen(COL_BG);
   drawTopBar(TR("Insects", "虫の音モニター"));
-  tft.fillRoundRect(NC_X, NC_Y, NC_W, NC_H, 12, COL_CARD);
-  uiText(TR("Hearing now", "いま聞こえる音"), NC_X + 16, NC_Y + 10, 2, COL_LABEL, ALIGN_LEFT, COL_CARD);
+  uiCard(NC_X, NC_Y, NC_W, NC_H, 14);
+  uiText(TR("Hearing now", "いま聞こえる音"), NC_X + 16, NC_Y + 10, 2, COL_HUM, ALIGN_LEFT, COL_CARD);
   String sub; int bar;
   soundNow(nameText, nameColor, sub, bar);
   nameDrawn = nameText + "/" + String(nameColor); nameFadeAt = 0;
@@ -418,12 +424,12 @@ void drawSoundHome() {
   confDrawnW = -1; confTextDrawn = "~";
   drawConfBar(bar); if (bar >= 0) { while (confDrawnW != bar * (CONF_W - 4) / 100) drawConfBar(bar); }
   drawConfText(bar, sub, bar);
-  tft.fillRoundRect(RL_X, RL_Y, RL_W, RL_H, 12, COL_CARD);
-  uiText(TR("Heard recently", "最近聞こえた音"), RL_X + 14, RL_Y + 8, 2, COL_LABEL, ALIGN_LEFT, COL_CARD);
+  uiCard(RL_X, RL_Y, RL_W, RL_H, 14);
+  uiText(TR("Heard recently", "最近聞こえた音"), RL_X + 14, RL_Y + 8, 2, COL_CO2, ALIGN_LEFT, COL_CARD);
   for (int k = 0; k < 3; ++k) drawHeardRow(k, 0, 1);
   heardSlideAt = 0;
-  tft.fillRoundRect(MC_X, MC_Y, MC_W, MC_H, 12, COL_CARD);
-  uiText(TR("Mics", "マイク"), MC_X + 14, MC_Y + 8, 2, COL_LABEL, ALIGN_LEFT, COL_CARD);
+  uiCard(MC_X, MC_Y, MC_W, MC_H, 14);
+  uiText(TR("Mics", "マイク"), MC_X + 14, MC_Y + 8, 2, COL_TEMP, ALIGN_LEFT, COL_CARD);
   micWordDrawn = "";
   drawMics(true);
   drawRecordButton(COL_HUM);
