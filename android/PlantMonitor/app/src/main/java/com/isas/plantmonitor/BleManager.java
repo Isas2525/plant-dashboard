@@ -123,6 +123,26 @@ final class BleManager {
         main.postDelayed(scanTimeout, SCAN_TIMEOUT_MS);
     }
 
+    /** Connect straight to a board the user picked from the list (no name check). */
+    void connectAddress(String addr) {
+        stopScan();
+        closeGatt();
+        userClosed = false;
+        gattRetries = 0;
+        try {
+            device = adapter.getRemoteDevice(addr);
+        } catch (IllegalArgumentException e) {
+            status("error", "Bad Bluetooth address " + addr, null);
+            return;
+        }
+        connectGatt();
+    }
+
+    /** Address of the board on this link (null when none). */
+    String address() {
+        return device != null ? device.getAddress() : null;
+    }
+
     /** Connect again to the board found last time (used after a dropped link). */
     void reconnect() {
         userClosed = false;

@@ -29,12 +29,17 @@
 </section>
 
 <section class="glass connect-bar" id="connectBar">
-  <div class="links">
-    <p><span class="dot" id="dotSensor"></span><b data-t="sensorBoard">センサーボード</b> <span id="linkSensor"></span></p>
-    <p><span class="dot" id="dotSound"></span><b data-t="soundBoard">音ボード</b> <span id="linkSound"></span></p>
+  <div class="board-row" data-board="sensor">
+    <span class="dot" id="dotSensor"></span>
+    <div class="bl"><b data-t="sensorBoard">センサーボード</b><small id="linkSensor"></small></div>
+    <button class="primary sm" id="btnSensor" data-t="btnConnect">接続</button>
   </div>
-  <button class="primary" id="connect" data-t="connect">接続する</button>
-  <button class="ghost" id="disconnect" data-t="disconnect" hidden>切断</button>
+  <div class="board-row" data-board="sound">
+    <span class="dot" id="dotSound"></span>
+    <div class="bl"><b data-t="soundBoard">音ボード</b><small id="linkSound"></small></div>
+    <button class="primary sm" id="btnSound" data-t="btnConnect">接続</button>
+  </div>
+  <div class="both"><button class="ghost" id="connect" data-t="connectBoth">両方まとめて接続</button><button class="ghost" id="disconnect" data-t="disconnectAll" hidden>すべて切断</button></div>
 </section>
 <p class="notice" id="notice" role="status" aria-live="polite"></p>
 
@@ -112,6 +117,15 @@
     <div class="other-btns"><button class="ghost" id="export" data-t="export">データを書き出す (CSV)</button><button class="ghost" id="demo" data-t="demo">デモ表示</button></div></div>
   <details class="help"><summary data-t="help">接続のヘルプ</summary><p id="helpText"></p></details>
   <p class="version" id="version"></p>
+</section>
+
+<!-- board picker -->
+<section class="glass sheet" id="picker" role="dialog" aria-modal="true" hidden>
+  <div class="sheet-head"><h2 id="pickerTitle"></h2><button class="icon-btn" id="closePicker" aria-label="close">✕</button></div>
+  <p class="picker-hint" id="pickerHint"></p>
+  <ul class="picker-list" id="pickerList"></ul>
+  <p class="picker-note" data-t="pickNote"></p>
+  <div class="other-btns"><button class="ghost" id="pickerRescan" data-t="rescan">もう一度探す</button></div>
 </section>
 
 <script src="protocol.js"></script>

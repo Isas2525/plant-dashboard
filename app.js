@@ -67,7 +67,7 @@
   };
   const links = {};
   for (const id of BOARD_IDS) {
-    links[id] = { id, mode: 'idle', reconnects: 0, rssi: null, name: null, msgKey: 'notConnected', msgVars: null,
+    links[id] = { id, mode: 'idle', reconnects: 0, rssi: null, name: null, address: null, userClosed: false, msgKey: 'notConnected', msgVars: null,
       device: null, characteristic: null, latest: null, readings: 0, expected: 0, received: 0, lastSample: null, lastUp: null, decoder: null };
     links[id].decoder = new SnapshotDecoder((s) => onSample(id, s));
   }
@@ -108,6 +108,22 @@
       relink(board, sample.role);
       return onSample(sample.role, sample);
     }
+    if (native && sample.role && sample.role !== 'legacy' && sample.role !== board) {
+      const other = sample.role, addr = link.address;
+      link.decoder.reset();
+      if (link.swapping) return;
+      link.swapping = true;
+      native.disconnectBoard(board);
+      link.mode = 'idle'; link.rssi = null; link.msgKey = 'notConnected'; link.latest = null;
+      if (addr && links[other].mode !== 'live') {
+        links[other].mode = 'connecting'; links[other].msgKey = 'connecting'; links[other].userClosed = false;
+        native.connectBoard(other, addr);
+      }
+      setNotice('swapped', { b: boardName(other) });
+      setTimeout(() => { link.swapping = false; }, 1500);
+      resetButtons(); renderLinks();
+      return;
+    }
     trackSample(link, sample);
     link.latest = sample;
     if (sample.role === 'sound' || sample.role === 'legacy') noteInsect(sample);
@@ -145,6 +161,8 @@
     const link = links[ev.board];
     if (ev.type === 'rssi') { if (link) link.rssi = Number.isFinite(ev.value) ? ev.value : null; renderStatus(); renderLinks(); return; }
     if (ev.type === 'data') { if (link && link.mode === 'live' && typeof ev.text === 'string') link.decoder.feed(ev.text); return; }
+    if (ev.type === 'found') { pickerFound(ev); return; }
+    if (ev.type === 'scanDone') { pickerDone(); return; }
     if (!link) {
       if (ev.state === 'permission') setNotice('allowNearby');
       else if (ev.state === 'error') {
@@ -156,14 +174,14 @@
     switch (ev.state) {
       case 'scanning': link.mode = 'connecting'; link.msgKey = 'searching'; setNotice('searchingBoth'); break;
       case 'connecting': link.mode = 'connecting'; link.msgKey = 'connecting'; break;
-      case 'connected': onConnected(link, ev.name || BOARDS[link.id].name); break;
+      case 'connected': if (ev.address) link.address = ev.address; onConnected(link, ev.name || BOARDS[link.id].name); break;
       case 'disconnected': onLinkLost(link); break;
       case 'error':
         link.mode = 'idle'; link.rssi = null; link.msgKey = 'notFound';
         addEvent(ev.message || t('notFound'), 'warn');
-        if (mode() === 'idle') resetButtons();
         break;
     }
+    resetButtons();      // every state change updates that board's button
     renderLinks();
   }
   window.__nativeBle = onNativeEvent;
@@ -180,37 +198,128 @@
     if (name === BOARDS.sound.name || name === LEGACY_NAME) return 'sound';
     return null;
   }
+  // "Connect both": the app uses the boards picked before (or searches); the browser adds one board per tap.
   async function connect() {
     const problem = bluetoothProblem();
     if (problem) { setNotice(problem); return; }
     stopDemo();
     state.userDisconnect = false;
     if (native) {
-      $('connect').disabled = true;
-      for (const b of BOARD_IDS) { links[b].reconnects = 0; links[b].mode = 'connecting'; links[b].msgKey = 'starting'; }
-      renderLinks(); native.connect(); return;
+      for (const b of BOARD_IDS) if (links[b].mode === 'idle') { links[b].reconnects = 0; links[b].userClosed = false; links[b].mode = 'connecting'; links[b].msgKey = 'starting'; }
+      renderLinks(); resetButtons(); native.connect(); return;
     }
+    const missing = BOARD_IDS.find((b) => links[b].mode === 'idle');
+    if (missing) connectOne(missing);
+  }
+  // One board: the app opens the list of nearby boards; the browser opens its device chooser.
+  async function connectOne(board) {
+    const problem = bluetoothProblem();
+    if (problem) { setNotice(problem); return; }
+    stopDemo();
+    state.userDisconnect = false;
+    links[board].userClosed = false;
+    if (native) { openPicker(board); return; }
     try {
-      $('connect').disabled = true;
-      // Names, or just the service: a board whose name is not advertised is placed by its role= line.
       const device = await navigator.bluetooth.requestDevice({
         filters: [{ name: BOARDS.sensor.name }, { name: BOARDS.sound.name }, { name: LEGACY_NAME }, { services: [SERVICE_UUID] }],
         optionalServices: [SERVICE_UUID],
       });
-      const board = boardOfName(device.name) || (links.sensor.mode === 'idle' && links.sound.mode !== 'idle' ? 'sensor' : 'sound');
-      const link = links[board];
-      device.__board = board;
+      const named = boardOfName(device.name);
+      const slot = named && links[named].mode === 'idle' ? named : board;
+      const link = links[slot];
+      device.__board = slot;
       link.device = device;
       device.addEventListener('gattserverdisconnected', () => onGattDisconnected(links[device.__board]));
       link.reconnects = 0;
       await openGatt(link);
     } catch (err) {
-      $('connect').disabled = false;
       if (err && err.name === 'NotFoundError') setNotice('noDevice');
       else setNotice('cantConnect', { e: err && err.message ? err.message : String(err) });
-      renderLinks();
+      renderLinks(); resetButtons();
     }
   }
+  function disconnectOne(board) {
+    const link = links[board];
+    link.userClosed = true;
+    if (native) native.disconnectBoard(board);
+    else if (link.device && link.device.gatt.connected) link.device.gatt.disconnect();
+    link.mode = 'idle'; link.rssi = null; link.msgKey = 'notConnected';
+    if (mode() === 'idle') state.connectedSince = null;
+    resetButtons(); renderLinks();
+  }
+  function boardButton(board) {
+    const m = links[board].mode;
+    if (m === 'live' || m === 'connecting') disconnectOne(board); else connectOne(board);
+  }
+
+  /* ---------- board picker (app) ---------- */
+  let pickerBoard = null, pickerItems = [];
+  function openPicker(board) {
+    pickerBoard = board; pickerItems = [];
+    $('pickerTitle').textContent = t('pickTitle', { b: boardName(board) });
+    $('pickerHint').textContent = t('pickSearching'); $('pickerHint').classList.add('busy');
+    $('pickerList').textContent = '';
+    $('picker').hidden = false; $('sheetBackdrop').hidden = false;
+    native.scanBoards();
+  }
+  function closePicker() {
+    if (!$('picker').hidden && native) native.stopScanBoards();
+    $('picker').hidden = true; if ($('settings').hidden) $('sheetBackdrop').hidden = true;
+    pickerBoard = null;
+  }
+  // Which board an address / name looks like: name first, then the fixed address (20 = sound, 21 = sensor).
+  function guessBoard(name, addr) {
+    const n = boardOfName(name || '');
+    if (n) return n;
+    const A = (addr || '').toUpperCase();
+    if (/^21:84:06:14:AB:CD$|^CD:AB:14:06:84:21$/.test(A)) return 'sensor';
+    if (/^20:84:06:14:AB:CD$|^CD:AB:14:06:84:20$/.test(A)) return 'sound';
+    return null;
+  }
+  function pickerFound(ev) {
+    if (!pickerBoard || !ev.address) return;
+    const old = pickerItems.find((d) => d.address === ev.address);
+    if (old) { old.rssi = ev.rssi; if (ev.name) old.name = ev.name; }
+    else pickerItems.push({ address: ev.address, name: ev.name || null, rssi: ev.rssi });
+    drawPicker();
+  }
+  function pickerDone() {
+    if (!pickerBoard) return;
+    $('pickerHint').classList.remove('busy');
+    $('pickerHint').textContent = pickerItems.length ? t('pickFound', { n: pickerItems.length, b: boardName(pickerBoard) }) : t('pickNone');
+  }
+  function drawPicker() {
+    const ul = $('pickerList'), board = pickerBoard;
+    const items = pickerItems.slice().sort((x, y) => (guessBoard(y.name, y.address) === board) - (guessBoard(x.name, x.address) === board) || y.rssi - x.rssi);
+    ul.textContent = '';
+    for (const d of items) {
+      const guess = guessBoard(d.name, d.address);
+      const usedBy = BOARD_IDS.find((b) => b !== board && links[b].mode === 'live' && links[b].address === d.address);
+      const li = document.createElement('li'), btn = document.createElement('button');
+      btn.className = guess === board ? 'rec' : '';
+      btn.disabled = !!usedBy;
+      const sig = signal(d.rssi);
+      btn.innerHTML = '<span class="pn"><b></b><small></small></span><span class="bars"><i style="height:4px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:11px"></i></span>';
+      btn.querySelector('b').textContent = d.name || t('noName');
+      btn.querySelector('small').textContent = d.address + (Number.isFinite(d.rssi) ? ' · ' + d.rssi + ' dBm' : '');
+      btn.querySelectorAll('.bars i').forEach((el, i) => el.classList.toggle('on', !!sig && i < sig[0]));
+      if (usedBy || guess === board) {
+        const tag = document.createElement('span'); tag.className = 'tag' + (usedBy ? ' use' : '');
+        tag.textContent = usedBy ? t('inUse', { b: boardName(usedBy) }) : t('recommended');
+        btn.insertBefore(tag, btn.querySelector('.bars'));
+      }
+      btn.addEventListener('click', () => pick(d.address));
+      li.appendChild(btn); ul.appendChild(li);
+    }
+  }
+  function pick(address) {
+    const board = pickerBoard, link = links[board];
+    closePicker();
+    link.mode = 'connecting'; link.msgKey = 'connecting'; link.reconnects = 0; link.userClosed = false; link.address = address;
+    native.connectBoard(board, address);
+    resetButtons(); renderLinks();
+  }
+
   async function openGatt(link) {
     link.mode = 'connecting'; link.msgKey = 'connecting'; renderLinks();
     const device = link.device;
@@ -237,13 +346,13 @@
   }
   function onGattDisconnected(link) { link.characteristic = null; onLinkLost(link); }
   function retryLink(link) {
-    if (state.userDisconnect || state.demo) return;
+    if (state.userDisconnect || state.demo || link.userClosed) return;
     if (native) native.reconnectBoard(link.id);
     else openGatt(link).catch(() => onGattDisconnected(link));
   }
   function onLinkLost(link) {
     link.decoder.reset(); link.rssi = null;
-    if (state.userDisconnect || state.demo) { link.mode = 'idle'; return resetButtons(); }
+    if (state.userDisconnect || state.demo || link.userClosed) { link.mode = 'idle'; renderLinks(); return resetButtons(); }
     if (link.mode === 'idle') return;
     if (link.reconnects < MAX_RECONNECTS) {
       link.reconnects++;
@@ -262,19 +371,24 @@
     if (native) native.disconnect();
     for (const b of BOARD_IDS) {
       const link = links[b];
+      link.userClosed = true;
       if (!native && link.device && link.device.gatt.connected) link.device.gatt.disconnect();
       link.mode = 'idle'; link.rssi = null; link.msgKey = 'notConnected';
     }
     resetButtons(); setNotice('disconnected'); renderLinks();
   }
   function resetButtons() {
-    const m = mode();
-    const missing = BOARD_IDS.filter((b) => links[b].mode === 'idle');
-    const anyUp = m === 'live' || m === 'connecting';
-    // App: one button finds both boards. Browser: each tap adds one board.
-    $('connect').hidden = native ? anyUp : missing.length === 0;
-    $('connect').textContent = !native && anyUp && missing.length === 1 ? t('connectBoard', { b: boardName(missing[0]) }) : t('connect');
-    $('disconnect').hidden = !anyUp;
+    for (const b of BOARD_IDS) {
+      const m = links[b].mode, btn = $(b === 'sensor' ? 'btnSensor' : 'btnSound');
+      btn.textContent = m === 'live' ? t('btnDisconnect') : m === 'connecting' ? t('btnCancel') : t('btnConnect');
+      btn.classList.toggle('off', m !== 'idle');
+    }
+    const anyIdle = BOARD_IDS.some((b) => links[b].mode === 'idle');
+    const anyUp = BOARD_IDS.some((b) => links[b].mode !== 'idle');
+    $('connect').hidden = !(anyIdle && BOARD_IDS.every((b) => links[b].mode === 'idle'));
+    $('disconnect').hidden = !(BOARD_IDS.every((b) => links[b].mode !== 'idle'));
+    $('connect').disabled = false;
+    void anyUp;
   }
 
   /* ---------- demo ---------- */
@@ -465,10 +579,10 @@
     const a = sensorSample(), b = soundSample(), m = mode();
     let items = [];
     if (m === 'demo') items.push(['warn', 'bDemoTitle', null, 'bDemoText', null]);
-    else if (m === 'idle' && !a && !b) items.push(['off', 'bConnTitle', null, 'bConnText', null]);
+    else if (m === 'idle' || m === 'connecting' && !a && !b) items.push(['off', 'bConnTitle', null, 'bConnText', null]);
     else {
       if (m === 'live') for (const id of BOARD_IDS) {
-        if (links[id].mode === 'idle') items.push(['warn', 'boardMissing', { b: boardName(id) }, 'boardMissingWhy', null]);
+        if (links[id].mode === 'idle') items.push(['warn', 'boardMissing', { b: boardName(id) }, 'boardMissingWhy', { b: boardName(id) }]);
         else if (links[id].mode === 'connecting') items.push(['warn', 'boardSearching', { b: boardName(id) }, 'boardSearchingWhy', null]);
       }
       if (a && isFresh(a)) {
@@ -667,7 +781,7 @@
 
   /* ---------- settings sheet ---------- */
   function openSettings() { $('settings').hidden = false; $('sheetBackdrop').hidden = false; }
-  function closeSettings() { $('settings').hidden = true; $('sheetBackdrop').hidden = true; }
+  function closeSettings() { $('settings').hidden = true; if ($('picker').hidden) $('sheetBackdrop').hidden = true; }
   document.querySelectorAll('[data-setting]').forEach((group) => {
     group.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -688,17 +802,21 @@
   }));
   $('range').addEventListener('change', renderChart);
   $('connect').addEventListener('click', connect);
+  $('btnSensor').addEventListener('click', () => boardButton('sensor'));
+  $('btnSound').addEventListener('click', () => boardButton('sound'));
+  $('closePicker').addEventListener('click', closePicker);
+  $('pickerRescan').addEventListener('click', () => { if (pickerBoard) openPicker(pickerBoard); });
   $('disconnect').addEventListener('click', disconnect);
   $('demo').addEventListener('click', startDemo);
   $('export').addEventListener('click', exportCsv);
   $('openSettings').addEventListener('click', openSettings);
   $('closeSettings').addEventListener('click', closeSettings);
-  $('sheetBackdrop').addEventListener('click', closeSettings);
+  $('sheetBackdrop').addEventListener('click', () => { closeSettings(); closePicker(); });
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('paused', document.hidden));   // saves battery
   window.addEventListener('beforeunload', (e) => { if (state.history.length && mode() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { updateClock(); renderStatus(); renderBanner(); renderLinks(); }, 1000);
 
-  $('version').textContent = 'Plant Monitor 2.0';
+  $('version').textContent = 'Plant Monitor 2.1';
   statusReady = true;
   applySettings();
   const problem = bluetoothProblem();

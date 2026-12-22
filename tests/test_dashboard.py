@@ -3,6 +3,8 @@ ASSETS = 'file:///home/claude/android/PlantMonitor/app/src/main/assets/index.htm
 INIT = """
 window.__calls = [];
 window.AndroidBle = { connect(){__calls.push('connect')}, reconnectBoard(b){__calls.push('reconnect:'+b)},
+  connectBoard(b,a){__calls.push('connectBoard:'+b+':'+a)}, disconnectBoard(b){__calls.push('disconnectBoard:'+b)},
+  scanBoards(){__calls.push('scanBoards')}, stopScanBoards(){__calls.push('stopScanBoards')}, savedAddress(){return ''},
   disconnect(){__calls.push('disconnect')}, saveCsv(n,t){__calls.push('save:'+n); window.__csv=t; return 'Saved '+n} };
 """
 def sensor(n, co2=772, soil='38.6', scd='ok'):
@@ -22,17 +24,38 @@ with sync_playwright() as p:
     ev = lambda o: pg.evaluate('o => window.__nativeBle(o)', o)
     txt = lambda sel: pg.inner_text(sel)
     feed = lambda board, lines: [ev({'type':'data','board':board,'text':l+'\n'}) for l in lines]
-    check('starts in Japanese', txt('h1') == '植物モニター' and txt('#connect') == '接続する', (txt('h1'), txt('#connect')))
-    check('default design is glass, theme follows phone', 'design-glass' in pg.evaluate('document.body.className'), pg.evaluate('document.body.className'))
+    check('starts in Japanese', txt('h1') == '植物モニター' and txt('#btnSensor') == '接続' and txt('#btnSound') == '接続', (txt('h1'), txt('#btnSensor')))
+    check('default design is glass', 'design-glass' in pg.evaluate('document.body.className'))
+    check('each board has its own connect button + connect both', pg.is_visible('#btnSensor') and pg.is_visible('#btnSound') and pg.is_visible('#connect'))
     check('banner asks to connect', 'ボードに接続' in txt('#bannerTitle'), txt('#bannerTitle'))
-    pg.click('#connect'); check('connect calls native once', pg.evaluate('__calls') == ['connect'])
-    for bd in ('sensor','sound'): ev({'type':'status','board':bd,'state':'scanning'})
-    ev({'type':'status','board':'sensor','state':'connected','name':'PLANT-SENSOR'})
+    # sound via "connect both" (auto), sensor via its own button + picker
+    pg.click('#connect'); check('connect both calls native once', pg.evaluate('__calls') == ['connect'])
+    ev({'type':'status','board':'sensor','state':'scanning'}); ev({'type':'status','board':'sound','state':'scanning'})
+    ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SOUND','address':'CD:AB:14:06:84:20'})
+    ev({'type':'status','board':'sensor','state':'error','message':'PLANT-SENSOR was not found.'})
+    pg.wait_for_timeout(100)
+    check('sensor not found -> its button says 接続 again', txt('#btnSensor') == '接続' and txt('#btnSound') == '切断', (txt('#btnSensor'), txt('#btnSound')))
+    pg.evaluate('__calls.length = 0'); pg.click('#btnSensor'); pg.wait_for_timeout(300)
+    check('sensor button opens the board list and scans', pg.is_visible('#picker') and 'scanBoards' in pg.evaluate('__calls') and 'センサーボード' in txt('#pickerTitle'), txt('#pickerTitle'))
+    ev({'type':'found','address':'CD:AB:14:06:84:20','name':'PLANT-SOUND','rssi':-60})
+    ev({'type':'found','address':'CD:AB:14:06:84:21','rssi':-55})
+    ev({'type':'found','address':'AA:BB:CC:DD:EE:FF','name':'SPR-PERIPHERAL','rssi':-70})
+    ev({'type':'scanDone'}); pg.wait_for_timeout(300)
+    rows = pg.query_selector_all('#pickerList li button')
+    first = rows[0].inner_text() if rows else ''
+    check('list: 3 boards, the 21 address suggested first', len(rows) == 3 and 'CD:AB:14:06:84:21' in first and 'おすすめ' in first, [r.inner_text().replace('\n',' ') for r in rows])
+    used = [r for r in rows if 'PLANT-SOUND' in r.inner_text()][0]
+    check('the sound board (already connected) is marked and disabled', used.is_disabled() and '音ボードで接続中' in used.inner_text())
+    check('hint says how many were found', '3台見つかりました' in txt('#pickerHint'), txt('#pickerHint'))
+    pg.evaluate('__calls.length = 0'); rows[0].click(); pg.wait_for_timeout(100)
+    check('picking connects that address to the sensor slot', 'connectBoard:sensor:CD:AB:14:06:84:21' in pg.evaluate('__calls') and not pg.is_visible('#picker'), pg.evaluate('__calls'))
+    check('sensor button now says キャンセル while connecting', txt('#btnSensor') == 'キャンセル')
+    ev({'type':'status','board':'sensor','state':'connected','name':'PLANT-SENSOR','address':'CD:AB:14:06:84:21'})
     feed('sensor', sensor(1)); pg.wait_for_timeout(700)
+    check('sensor button says 切断 once connected', txt('#btnSensor') == '切断')
     check('CO2 value shown', txt('#v_co2_ppm') == '772', txt('#v_co2_ppm'))
     check('pill words in Japanese', txt('#p_co2_ppm') == '良好' and txt('#p_soil_pct') == 'ちょうど良い', (txt('#p_co2_ppm'), txt('#p_soil_pct')))
-    check('banner warns the sound board is missing', '音ボード' in txt('#bannerTitle'), txt('#bannerTitle'))
-    ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SOUND'})
+    check('banner shows no missing board once both are connected', '接続されていません' not in txt('#bannerTitle'), txt('#bannerTitle'))
     s2, d2 = sensor(2, co2=1300, soil='22.0'), sound(1)
     for i in range(max(len(s2), len(d2))):
         if i < len(s2): feed('sensor', [s2[i]])
@@ -56,13 +79,27 @@ with sync_playwright() as p:
     # lines on the wrong link cannot complete a snapshot
     feed('sound', ['sample=9','role=sound','micA_dBFS=-20.0','co2_ppm=5000','audio=listening']); pg.wait_for_timeout(100)
     check('incomplete snapshot ignored', txt('#v_co2_ppm') == '1,300')
+    # wrong pick: the sensor board connected into the sound slot gets moved automatically
+    pg.evaluate("document.querySelector('#btnSound').click()"); pg.wait_for_timeout(100)    # disconnect sound
+    check('sound button disconnects only the sound board', 'disconnectBoard:sound' in pg.evaluate('__calls') and pg.evaluate('window.__plantDashboard.links.sensor.mode') == 'live', pg.evaluate('__calls'))
+    pg.evaluate("document.querySelector('#btnSensor').click()"); pg.wait_for_timeout(100)   # disconnect sensor too
+    pg.evaluate('__calls.length = 0')
+    pg.click('#btnSound'); pg.wait_for_timeout(200)
+    ev({'type':'found','address':'CD:AB:14:06:84:21','rssi':-55}); ev({'type':'scanDone'}); pg.wait_for_timeout(200)
+    pg.query_selector_all('#pickerList li button')[0].click()
+    ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SENSOR','address':'CD:AB:14:06:84:21'})
+    pg.evaluate('__calls.length = 0'); feed('sound', sensor(30)); pg.wait_for_timeout(200)
+    calls = pg.evaluate('__calls')
+    check('wrong pick moved: sound slot closed, sensor slot opened with that address', 'disconnectBoard:sound' in calls and 'connectBoard:sensor:CD:AB:14:06:84:21' in calls and '入れ替えました' in txt('#notice'), (calls, txt('#notice')))
+    ev({'type':'status','board':'sensor','state':'connected','name':'PLANT-SENSOR','address':'CD:AB:14:06:84:21'})
+    pg.evaluate("document.querySelector('#btnSensor').click()")
     # settings
     pg.click('#openSettings'); pg.wait_for_timeout(400)
     check('settings opens', pg.is_visible('#settings'))
     pg.click('[data-setting=lang] button[data-v=en]'); pg.wait_for_timeout(200)
     check('switch to English: everything translates', txt('h1') == 'Plant Monitor' and txt('#p_soil_pct') == 'Dry' and txt('#insectName') != '' and 'Settings' in txt('#settings h2'),
           (txt('h1'), txt('#p_soil_pct'), txt('#bannerTitle')))
-    check('English banner', txt('#bannerTitle').startswith('Please open a window'), txt('#bannerTitle'))
+    check('English banner (disconnected -> asks to connect)', txt('#bannerTitle') == 'Connect your boards', txt('#bannerTitle'))
     pg.click('[data-setting=theme] button[data-v=light]'); pg.wait_for_timeout(100)
     check('light theme', 'theme-light' in pg.evaluate('document.body.className'))
     for d in ('a', 'b', 'c', 'glass'):
@@ -78,7 +115,7 @@ with sync_playwright() as p:
     pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(300)
     # reconnect only the board that dropped
     pg.click('#connect')
-    ev({'type':'status','board':'sensor','state':'connected','name':'PLANT-SENSOR'}); ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SOUND'})
+    ev({'type':'status','board':'sensor','state':'connected','name':'PLANT-SENSOR','address':'CD:AB:14:06:84:21'}); ev({'type':'status','board':'sound','state':'connected','name':'PLANT-SOUND','address':'CD:AB:14:06:84:20'})
     feed('sensor', sensor(1)); feed('sound', sound(1))
     pg.evaluate('__calls.length = 0'); ev({'type':'status','board':'sensor','state':'disconnected'}); pg.wait_for_timeout(1700)
     check('reconnects only the sensor board', pg.evaluate('__calls') == ['reconnect:sensor'], pg.evaluate('__calls'))
@@ -88,11 +125,11 @@ with sync_playwright() as p:
     check('export has both boards\' columns', 'co2_ppm' in csv.split('\n')[0] and 'micA_dBFS' in csv.split('\n')[0], csv.split('\n')[0])
     # legacy
     pg.click('#disconnect'); pg.click('#connect')
-    ev({'type':'status','board':'sound','state':'connected','name':'SPR-PERIPHERAL'})
+    ev({'type':'status','board':'sound','state':'connected','name':'SPR-PERIPHERAL','address':'CD:AB:14:06:84:20'})
     feed('sound', ['sample=9','soil_pct=40.0','soil_V=2.0','soil_raw=400','temp_C=25.0','rh_pct=50.0','co2_ppm=650','micA_dBFS=-30.0','micB_dBFS=-30.0','micC_dBFS=-30.0','micD_dBFS=-30.0','scd=ok','sd=log.csv','rtc=rx8130','up=9','insect=HA','insect_pct=88','maybe=-','buzz=none','audio=listening'])
     pg.wait_for_timeout(900)
     check('old one-board firmware still works', txt('#v_co2_ppm') == '650' and txt('#insectName') == 'ハチ', (txt('#v_co2_ppm'), txt('#insectName')))
-    pg.click('#disconnect')
+    pg.evaluate("document.querySelector('#btnSound').click()")
     pg.click('#openSettings'); pg.click('#demo'); pg.wait_for_timeout(1500)
     check('demo shows both boards', txt('#v_co2_ppm') != '—' and 'デモ' in txt('#bannerTitle'), (txt('#v_co2_ppm'), txt('#bannerTitle')))
     check('no JS errors', not errs, errs)
