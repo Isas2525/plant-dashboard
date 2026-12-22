@@ -25,7 +25,12 @@
 
 <section class="glass banner" id="banner" aria-live="polite">
   <div class="badge" id="bannerIcon">✓</div>
-  <div><b id="bannerTitle"></b><small id="bannerText"></small></div>
+  <div class="bt"><b id="bannerTitle"></b><small id="bannerText"></small></div>
+  <button class="speak" id="speak" aria-pressed="false">
+    <svg class="i-play" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M4 9.5v5c0 .6.4 1 1 1h3l4.300 3.700c.7.6 1.700.1 1.700-.8V5.600c0-.9-1-1.400-1.700-.8L8 8.500H5c-.6 0-1 .4-1 1z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M16.800 9.200a4 4 0 0 1 0 5.600M19.300 6.700a7.500 7.500 0 0 1 0 10.600"/></svg>
+    <svg class="i-stop" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.500" fill="currentColor"/></svg>
+    <span id="speakLabel"></span>
+  </button>
 </section>
 
 <section class="glass connect-bar" id="connectBar">
@@ -130,6 +135,7 @@
 
 <script src="protocol.js"></script>
 <script src="i18n.js"></script>
+<script src="speech.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

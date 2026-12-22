@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.location.LocationManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
@@ -43,11 +44,13 @@ import java.util.Map;
  *               window.AndroidBle.disconnectBoard(board) / disconnect() / reconnectBoard(board)
  *               window.AndroidBle.scanBoards() / stopScanBoards()  list nearby plant boards
  *               window.AndroidBle.saveCsv(name, text)
+ *               window.AndroidBle.speak(text, "ja" | "en") / stopSpeaking()   read aloud
  * App -> page : window.__nativeBle({type:"status", board, state, code?, message?, name?, address?})
  *               window.__nativeBle({type:"found", address, name, rssi, held})   from scanBoards()
  *               window.__nativeBle({type:"scanDone"})
  *               window.__nativeBle({type:"data", board, text})
  *               window.__nativeBle({type:"rssi", board, value})   signal strength, every ~2 s
+ *               window.__nativeBle({type:"speech", state:"start"|"done"|"error", code?})
  *   board is "sensor" or "sound" ("all" for permission / Bluetooth-off messages).
  */
 public class MainActivity extends Activity {
@@ -63,6 +66,7 @@ public class MainActivity extends Activity {
     private Runnable pendingAction;            // runs once Bluetooth is allowed and on
     private SharedPreferences prefs;          // the address the user picked for each board
     private BoardConnector connector;
+    private Speaker speaker;
 
     /** Forwards one board's Bluetooth events to the page, tagged with the board. */
     private final class BoardLink implements BleManager.Listener {
@@ -172,6 +176,22 @@ public class MainActivity extends Activity {
         BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
         connector = new BoardConnector(bm != null ? bm.getAdapter() : null, managers, connectorEvents);
         prefs = getSharedPreferences("boards", MODE_PRIVATE);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);   // volume keys change the reading voice
+        speaker = new Speaker(this, new Speaker.Listener() {
+            @Override
+            public void onSpeech(String state, String code) {
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("type", "speech");
+                    o.put("state", state);
+                    if (code != null) o.put("code", code);
+                } catch (JSONException e) {
+                    return;
+                }
+                sendToPage(o);
+            }
+        });
+        speaker.prepare();
         web.addJavascriptInterface(new Bridge(), "AndroidBle");
         web.loadUrl(START_URL);
 
@@ -181,6 +201,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         unregisterReceiver(bluetoothState);
+        speaker.shutdown();
         disconnectAll();
         web.destroy();
         web = null;
@@ -291,6 +312,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String saveCsv(String name, String text) {
             return CsvSaver.save(MainActivity.this, name, text);
+        }
+
+        /** Read a sentence aloud; lang is "ja" or "en". Progress comes back as "speech" events. */
+        @JavascriptInterface
+        public void speak(final String text, final String lang) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (web != null) speaker.speak(text, lang);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopSpeaking() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    speaker.stop();
+                }
+            });
         }
     }
 

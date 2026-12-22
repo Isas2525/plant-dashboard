@@ -1,4 +1,4 @@
-/* Plant Monitor 2.3 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
+/* Plant Monitor 2.4 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
  * Sensor board : PLANT-SENSOR (soil, temperature, humidity, CO2)
  * Sound board  : PLANT-SOUND  (4 microphones, insect classifier)
  * Both         : service 0x3802, notify characteristic 0x4A02, one "key=value\n" line per notification.
@@ -53,10 +53,55 @@
     $('demo').textContent = state.demo ? t('demoStop') : t('demo');
     buildTiles();
     lastRecentKey = '';
+    if (speech.on && speech.lang !== settings.lang) stopSpeech();
+    renderSpeech();
     resetButtons();
     render();
   }
   if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', () => { if (settings.theme === 'auto') applySettings(); });
+
+  /* ---------- read aloud: the phone's own voice (app) or the browser's ---------- */
+  const speech = { on: false, talking: false, lang: null, utter: null };
+  const SPEECH_HELP = { muted: 'ttsMuted', noVoice: 'ttsNoVoice', noEngine: 'ttsNoEngine', failed: 'ttsFailed' };
+  function speechText() {
+    const a = sensorSample(), b = soundSample();
+    const part = (id, s) => ({ on: state.demo || links[id].mode === 'live' || (!!s && s.role === 'legacy' && mode() === 'live'), fresh: isFresh(s), s });
+    return buildSpeech({ demo: state.demo, sensor: part('sensor', a), sound: part('sound', b) });
+  }
+  function toggleSpeech() {
+    if (speech.on) { stopSpeech(); return; }
+    const text = speechText(), synth = window.speechSynthesis;
+    if (noticeKey && noticeKey.startsWith('tts')) setNotice(null);
+    if (native ? typeof native.speak !== 'function' : !synth) { setNotice(native ? 'ttsNoEngine' : 'ttsWeb'); return; }
+    speech.on = true; speech.talking = false; speech.lang = settings.lang;
+    renderSpeech();
+    if (native) { native.speak(text, settings.lang); return; }
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = settings.lang === 'ja' ? 'ja-JP' : 'en-US';
+    speech.utter = u;
+    u.onstart = () => { if (speech.utter === u) onSpeech('start'); };
+    u.onend = () => { if (speech.utter === u) onSpeech('done'); };
+    u.onerror = (e) => { if (speech.utter === u) onSpeech('error', e.error === 'language-unavailable' || e.error === 'voice-unavailable' ? 'noVoice' : 'failed'); };
+    synth.speak(u);
+  }
+  function stopSpeech() {
+    speech.on = speech.talking = false; speech.utter = null;
+    if (native) { if (typeof native.stopSpeaking === 'function') native.stopSpeaking(); } else if (window.speechSynthesis) window.speechSynthesis.cancel();
+    renderSpeech();
+  }
+  function onSpeech(what, code) {
+    if (what === 'start') speech.talking = speech.on;
+    else { speech.on = speech.talking = false; speech.utter = null; }
+    if (what === 'error') setNotice(SPEECH_HELP[code] || 'ttsFailed');
+    renderSpeech();
+  }
+  function renderSpeech() {
+    const b = $('speak'), label = t(speech.on ? 'speakStop' : 'speak');
+    b.classList.toggle('on', speech.on); b.classList.toggle('talking', speech.talking);
+    b.setAttribute('aria-pressed', String(speech.on)); b.setAttribute('aria-label', label);
+    $('speakLabel').textContent = label;
+  }
 
   /* ---------- state ---------- */
   const state = {
@@ -173,6 +218,7 @@
     const link = links[ev.board];
     if (ev.type === 'rssi') { if (link) link.rssi = Number.isFinite(ev.value) ? ev.value : null; renderStatus(); renderLinks(); return; }
     if (ev.type === 'data') { if (link && link.mode === 'live' && typeof ev.text === 'string') link.decoder.feed(ev.text); return; }
+    if (ev.type === 'speech') { onSpeech(ev.state, ev.code); return; }
     if (ev.type === 'found') { pickerFound(ev); return; }
     if (ev.type === 'scanDone') { pickerDone(ev.code); return; }
     if (!link) {
@@ -833,6 +879,7 @@
   $('disconnect').addEventListener('click', disconnect);
   $('demo').addEventListener('click', startDemo);
   $('export').addEventListener('click', exportCsv);
+  $('speak').addEventListener('click', toggleSpeech);
   $('openSettings').addEventListener('click', openSettings);
   $('closeSettings').addEventListener('click', closeSettings);
   $('sheetBackdrop').addEventListener('click', () => { closeSettings(); closePicker(); });
@@ -840,7 +887,7 @@
   window.addEventListener('beforeunload', (e) => { if (state.history.length && mode() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { updateClock(); renderStatus(); renderBanner(); renderLinks(); }, 1000);
 
-  $('version').textContent = 'Plant Monitor 2.3';
+  $('version').textContent = 'Plant Monitor 2.4';
   statusReady = true;
   applySettings();
   const problem = bluetoothProblem();

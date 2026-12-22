@@ -60,7 +60,12 @@
       lostAll: 'ボードとの接続が切れました。近づけて「接続する」を押してください。', disconnected: '切断しました。データはこの画面を閉じるまで残ります。',
       nothingToExport: 'まだ書き出すデータがありません。', notPlant: 'それは植物モニターのボードではありません。', noDevice: '選ばれませんでした。一覧にない時は nRF Connect を閉じ、ボードをリセットしてください。',
       cantConnect: '接続できません: {e}', httpsOnly: 'このページは HTTPS で開く必要があります。', noWebBt: 'このブラウザは Web Bluetooth に未対応です。Android の Chrome を使ってください。',
-      demoStopped: 'デモを止めました。デモの値は消しました。'
+      demoStopped: 'デモを止めました。デモの値は消しました。',
+      speak: '読み上げ', speakStop: '停止',
+      ttsMuted: 'スマホの音量が0です。音量ボタンで上げてから、もう一度「読み上げ」を押してください。',
+      ttsNoVoice: '日本語の音声が入っていません。スマホの設定で「テキスト読み上げ」を検索し、日本語の音声データをインストールしてください。',
+      ttsNoEngine: '読み上げ機能が見つかりません。Playストアで「Speech Recognition & Synthesis」(Google) を入れるか、有効にしてください。',
+      ttsFailed: '読み上げできませんでした。もう一度押してください。', ttsWeb: 'このブラウザは読み上げに対応していません。'
     },
     en: {
       title: 'Plant Monitor', chipSensor: 'Sensor', chipSound: 'Sound', settings: 'Settings',
@@ -116,7 +121,12 @@
       lostAll: 'Lost the boards. Move the phone closer, then tap Connect.', disconnected: 'Disconnected. Your readings stay until you close the app.',
       nothingToExport: 'Nothing to export yet.', notPlant: 'That device is not one of the plant boards.', noDevice: 'No device chosen. If a board was not listed, close nRF Connect and reset the board.',
       cantConnect: 'Could not connect: {e}', httpsOnly: 'This page must be opened over HTTPS.', noWebBt: 'This browser has no Web Bluetooth. Use Chrome on Android.',
-      demoStopped: 'Demo stopped. Demo readings were cleared.'
+      demoStopped: 'Demo stopped. Demo readings were cleared.',
+      speak: 'Read aloud', speakStop: 'Stop',
+      ttsMuted: 'The volume is at 0. Turn it up with the volume keys, then tap Read aloud again.',
+      ttsNoVoice: 'No English voice is installed. In the phone settings, search for "text-to-speech" and install the English voice data.',
+      ttsNoEngine: 'No text-to-speech found. Install or enable "Speech Recognition & Synthesis" (Google) in the Play Store.',
+      ttsFailed: 'Could not read aloud. Please tap again.', ttsWeb: 'This browser cannot read aloud.'
     },
   };
   // Sound / insect names [English, Japanese]

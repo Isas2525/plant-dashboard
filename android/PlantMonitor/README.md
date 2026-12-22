@@ -1,4 +1,4 @@
-# Plant Monitor 2.3 – offline Android app for the Spresense
+# Plant Monitor 2.4 – offline Android app for the Spresense
 
 The same dashboard as the web version (cards, history chart, mic meters, CSV export, and the
 on-board insect recognition: one name when the board is sure, or a 「…かもしれません」 list when not),
@@ -31,6 +31,15 @@ and no internet once it's installed.
 - **Page errors:** with the phone plugged in, open `chrome://inspect` in Chrome on the PC
   and click **inspect** under Plant Monitor (works in debug builds).
 
+## Version 2.4 (read aloud; no new firmware needed)
+
+- Speaker button (読み上げ / Read aloud) in the banner: reads soil, temperature, humidity, CO2 and the
+  insect result in the language of the screen. Tap again to stop.
+- Only fresh values are read. A board that is off or silent is named instead.
+- Uses the phone's own text-to-speech, offline when the voice is installed. No voice: phone settings,
+  search "text-to-speech" / 「テキスト読み上げ」 and install Japanese and English voice data.
+- Fixed: the settings gear was partly off the screen on narrow phones.
+
 ## Version 2.3 (needs firmware v19)
 
 - Soil, CO2, temperature and humidity appear the moment the board has them (was once a second plus a 0.55 s animation).
@@ -56,6 +65,8 @@ If a board says "ペアリングエラー": phone Settings › Bluetooth › for
 | `app/src/main/java/.../BoardScanner.java` | The one shared Bluetooth search, with Android's limit |
 | `app/src/main/java/.../BoardConnector.java` | Decides how each board is found; the board list |
 | `app/src/main/java/.../BleManager.java` | One board's link: connect, heartbeat, clean close, retries |
+| `app/src/main/assets/speech.js` | The sentence that is read aloud, Japanese and English |
+| `app/src/main/java/.../Speaker.java` | Text-to-speech, with errors for missing voice / volume 0 |
 | `app/src/main/java/.../CsvSaver.java` | Saves exported CSV files |
 
 `app.js` works in both places: inside the app it uses the native bridge
