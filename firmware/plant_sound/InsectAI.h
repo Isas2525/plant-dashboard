@@ -43,19 +43,19 @@
 #define IM_MAYBE_CUM 0.85f                      // stop listing once the names cover 85 % of the insect share
 #define IM_MAYBE_MAX 3
 
-// Classes 1-16 are insects (7-12 = Japanese cicada species, 13-14 = beetles, 15 = トノサマバッタ,
-// 16 = ショウリョウバッタ, 17 = スズムシ); 18-22 are other sounds the model knows so it doesn't mistake them for insects.
+// Classes 1-18 are insects (7-12 = Japanese cicada species, 13-14 = beetles, 15 = トノサマバッタ,
+// 16 = ショウリョウバッタ, 17 = スズムシ, 18 = カメムシ); 19-23 are other sounds the model knows so it doesn't mistake them for insects.
 static const char* insectNames[IM_NCLASS] = {"Background", "Cricket", "Tree cricket", "Bee/Hornet", "Fly", "Grasshopper",
                                              "Cicada", "Abura-zemi", "Kuma-zemi", "Tsukutsuku", "Niinii-zemi", "Higurashi",
-                                             "Minmin-zemi", "Kanabun", "Koganemushi", "Locust", "Shoryo-batta", "Suzumushi",
+                                             "Minmin-zemi", "Kanabun", "Koganemushi", "Locust", "Shoryo-batta", "Suzumushi", "Stink bug",
                                              "Bird", "Frog", "Talking", "Machine", "Rain/Wind"};
 static const char* insectNamesJa[IM_NCLASS] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "ハエ・羽虫", "キリギリス・バッタ",
                                                "セミ", "アブラゼミ", "クマゼミ", "ツクツクボウシ", "ニイニイゼミ", "ヒグラシ",   // JP48
-                                               "ミンミンゼミ", "カナブン", "コガネムシ", "トノサマバッタ", "ショウリョウバッタ", "スズムシ",   // JP48
+                                               "ミンミンゼミ", "カナブン", "コガネムシ", "トノサマバッタ", "ショウリョウバッタ", "スズムシ", "カメムシ",   // JP48
                                                "鳥", "カエル", "人の声", "機械音", "雨・風"};   // JP48
 static const char* insectCodes[IM_NCLASS] = {"BG", "KO", "AO", "HA", "FL", "KT", "SE", "AB", "KU", "TK", "NI", "HI", "MI",
-                                             "KN", "KG", "TO", "SH", "SZ", "BI", "FR", "HV", "MA", "RW"};
-#define IM_FIRST_OTHER 18                       // labels >= this are not insects
+                                             "KN", "KG", "TO", "SH", "SZ", "KM", "BI", "FR", "HV", "MA", "RW"};
+#define IM_FIRST_OTHER 19                       // labels >= this are not insects
 static inline bool insectIsInsect(int k) { return k > 0 && k < IM_FIRST_OTHER; }
 static uint8_t insectMaybe[IM_MAYBE_MAX];      // "maybe" list (insect labels, likeliest first)
 static uint8_t insectMaybeN = 0;              // 0 = no list (insectLabel is then the answer)

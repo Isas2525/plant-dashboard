@@ -31,20 +31,22 @@ static const uint32_t SOUND_RATE = 48000;
 static const uint8_t SOUND_CHANNELS = AS_CHANNEL_4CH;
 static const uint32_t SOUND_FRAME_BYTES = SOUND_CHANNELS * sizeof(int16_t);
 static const uint32_t SOUND_BYTES_PER_SECOND = SOUND_RATE * SOUND_FRAME_BYTES;
-static const uint32_t SOUND_LIMIT = SOUND_BYTES_PER_SECOND * 20;
 static int16_t soundPcm[8192];
 static uint32_t soundBytes = 0, soundLastData = 0, soundLastDraw = 0;
 static uint32_t soundLastRead = 0, soundMaxGap = 0;      // longest time between mic reads (ms)
 static uint32_t soundAiUs = 0, soundAudioFrames = 0;     // classifier time / audio processed
 static uint32_t soundClipUntil[SOUND_CHANNELS];
 static float soundDb[SOUND_CHANNELS];
-static int soundLabel = 0;
+static int soundLabel = 4;               // starts on カメムシ (the recordings needed next)
 // Labels for collecting training data for the insect classifier. The file name
 // prefix is the label (KO003.WAV = 3rd cricket recording). "Other" is for sounds
 // the model must learn to ignore: talking, clapping, doors, wind...
 static const char* soundLabels[] = {"Background", "Cricket", "Tree cricket", "Bee/Hornet", "Stink bug", "Talking", "Other"};
 static const char* soundLabelsJa[] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "カメムシ", "人の声", "その他"};
-static const char* soundPrefixes[] = {"BG", "KO", "AO", "HA", "KM", "HV", "OT"};
+static const char* soundPrefixes[] = {"BG", "KO", "AO", "HA", "KAME", "HV", "OT"};   // KAME001.WAV...: new カメムシ set, apart from any old KM001.WAV
+// Recordings stop by themselves after this many seconds (カメムシ clips are ~5 s long).
+static const uint8_t soundSeconds[] = {20, 20, 20, 20, 7, 20, 20};
+static uint32_t soundLimit() { return SOUND_BYTES_PER_SECOND * soundSeconds[soundLabel]; }
 static const int SOUND_LABEL_COUNT = sizeof(soundPrefixes) / sizeof(soundPrefixes[0]);
 static char soundName[20] = "";
 static String soundStatus = "Tap SOUND to enable mic";
@@ -276,12 +278,12 @@ static void serviceSound() {
     soundAudioFrames += frames;
     if (soundRecording) {
       uint32_t wanted = bytes;
-      if (wanted > SOUND_LIMIT - soundBytes) wanted = SOUND_LIMIT - soundBytes;
+      if (wanted > soundLimit() - soundBytes) wanted = soundLimit() - soundBytes;
       size_t wrote = soundFile.write((uint8_t*)soundPcm, wanted);
       soundBytes += wrote;
       if (wrote != wanted) {
         soundFinish(true); soundStatus = "SD write failed / partial WAV";
-      } else if (soundBytes >= SOUND_LIMIT) soundFinish(false);
+      } else if (soundBytes >= soundLimit()) soundFinish(false);
     }
   }
   if (millis() - soundLastData > 3000) {
@@ -315,8 +317,8 @@ static void soundStartFile() {
 // ---------------------------------------------------------------------------
 static const uint16_t insectColors[IM_NCLASS] = {COL_LABEL, COL_LIME, COL_CYAN, COL_BAD, COL_AMBER, COL_OK, COL_MAGENTA,
                                                 COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA, COL_MAGENTA,
-                                                COL_AMBER, COL_AMBER, COL_LIME, COL_OK, COL_CYAN,
-                                                COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT};   // other sounds: white   // other sounds: white
+                                                COL_AMBER, COL_AMBER, COL_LIME, COL_OK, COL_CYAN, COL_OK,
+                                                COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT, COL_TEXT};   // other sounds: white
 // room > 0: if the "maybe" list doesn't fit in `room` pixels at size 2, drop names from the end ("…他").
 static float insectOtherShare() {   // talking, birds, machines, rain...
   float o = 0; for (int k = IM_FIRST_OTHER; k < IM_NCLASS; ++k) o += insectAvg[k]; return o;
@@ -561,7 +563,7 @@ static void drawSoundLive(bool force) {
   soundTextRow(2, SOUND_ROW_WIDE_W, soundStatusShown(), 8, SOUND_STATUS_Y, 3, COL_TEXT, force);
   String label = String(TR("Tag: ", "ラベル: ")) + TR(soundLabels[soundLabel], soundLabelsJa[soundLabel]);
   if (soundRecording)
-    label += String("  ") + String(soundBytes / SOUND_BYTES_PER_SECOND) + TR("/20s", "/20秒");
+    label += String("  ") + String(soundBytes / SOUND_BYTES_PER_SECOND) + "/" + String(soundSeconds[soundLabel]) + TR("s", "秒");
   soundTextRow(3, SOUND_ROW_WIDE_W, label, 8, SOUND_LABEL_Y, 3, COL_CYAN, force);
   if (force) {
     uiCard(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, SOUND_BTN_H / 2);
@@ -569,8 +571,8 @@ static void drawSoundLive(bool force) {
   }
   const String left = soundRecording ? TR("LABEL LOCKED", "ラベル固定") : TR("NEXT LABEL", "次のラベル");
   const String right = soundRecording ? TR("STOP / SAVE", "停止 / 保存")
-                     : !soundRunning ? TR("RETRY MIC", "マイク再試行")
-                                     : TR("RECORD 20s", "20秒録音");
+                     : !soundRunning ? String(TR("RETRY MIC", "マイク再試行"))
+                                     : uiLang == LANG_JA ? String(soundSeconds[soundLabel]) + "秒録音" : String("RECORD ") + String(soundSeconds[soundLabel]) + "s";
   const int textY = SOUND_BTN_Y + (SOUND_BTN_H - SOUND_ROW_H) / 2;
   soundTextRow(4, SOUND_ROW_BTN_W, left, SOUND_BTN_LEFT_X + 8, textY, 3,
                soundRecording ? COL_LABEL : COL_TEXT, force, COL_CARD);

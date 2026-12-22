@@ -1,0 +1,18 @@
+v22 (2026-12-22) - only the SOUND board needs this. App stays at 2.3.
+=====================================================================
+NEW: カメムシ (stink bug) in the insect AI
+- Trained with the 35 clips sent on 2026-12-22 (they are 5 s pieces of one 3 minute
+  recording). The model was continued from v21, so the other insects keep what they knew.
+- Checked in the board's own C++ code with room noise from the board:
+    all 35 clips shown as カメムシ (15 dB and 8 dB over the room noise), 32 of 35 at 3 dB
+    last 7 clips, never used by the test model: 7 of 7
+    rain, machines, birds, talking, cicadas, background (150 files): never カメムシ
+- Limit for "sure": 70 % (no false カメムシ in 11070 checks; below that they start).
+
+RECORDER, tag カメムシ
+- Stops by itself after 7 s (other tags: 20 s).
+- New file names KAME001.WAV, KAME002.WAV ... so they never mix with old KM001.WAV files.
+- The recorder starts on this tag after power-up.
+
+NOT covered: other カメムシ sounds, such as flying. All clips come from one recording,
+so a live one may sound different. Board recordings (KAMExxx.WAV) will make it better.

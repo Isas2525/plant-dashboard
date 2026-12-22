@@ -432,6 +432,18 @@ static void testNoLeftovers() {
   printf("   mic bar frame: %.1f KB, %.1f ms at 8 MHz\n", (g_lcd.bytes - b0) / 102400.0, (g_millis - t0 - 100) / 100.0); g_spiTiming = false;
   soundRunning = soundArmed = false; insectLabel = -1; showHome();
 }
+// Recorder: カメムシ stops at 7 s with its own file name, the other tags still get 20 s.
+static void testRecorder() {
+  healthy(); soundArmed = true; uiLang = LANG_JA;
+  check("recorder starts on the カメムシ tag", soundLabel == 4 && !strcmp(soundLabelsJa[soundLabel], "カメムシ"));
+  for (int want : {4, 5, 0}) {
+    soundLabel = want; soundRunning = true; soundRecording = true; soundBytes = 0; snprintf(soundName, sizeof soundName, "%s%03d.WAV", soundPrefixes[want], 1);
+    showSound(); if (want == 4) dump("t_rec_kame.ppm");
+    const double sec = soundLimit() / (double)SOUND_BYTES_PER_SECOND;
+    check(want == 4 ? "カメムシ: 7 s, KAME001.WAV" : "other tag: 20 s", sec == (want == 4 ? 7 : 20) && (want != 4 || !strcmp(soundName, "KAME001.WAV")), fmt("%.0f s, %s", sec, soundName));
+  }
+  soundRecording = false; soundLabel = 4; showSound(); dump("t_rec_kame.ppm"); soundRunning = soundArmed = false; soundBytes = 0; insectLabel = -1; showHome();
+}
 #endif
 static void testSmooth() {
   check("colours and soft edges all fit the drawing buffers", tft.page.missed == 0 && uiCanvas.missed == 0, fmt("page %d, strip %d", tft.page.missed, uiCanvas.missed));
@@ -529,6 +541,7 @@ int main() {
   testColours();
 #if HAS_SOUND
   testNoLeftovers();
+  testRecorder();
 #endif
   testPhoneLink();
   testSpeed();
