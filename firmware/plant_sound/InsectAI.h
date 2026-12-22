@@ -50,9 +50,9 @@ static const char* insectNames[IM_NCLASS] = {"Background", "Cricket", "Tree cric
                                              "Minmin-zemi", "Kanabun", "Koganemushi", "Locust", "Shoryo-batta", "Suzumushi",
                                              "Bird", "Frog", "Talking", "Machine", "Rain/Wind"};
 static const char* insectNamesJa[IM_NCLASS] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "ハエ・羽虫", "キリギリス・バッタ",
-                                               "セミ", "アブラゼミ", "クマゼミ", "ツクツクボウシ", "ニイニイゼミ", "ヒグラシ",
-                                               "ミンミンゼミ", "カナブン", "コガネムシ", "トノサマバッタ", "ショウリョウバッタ", "スズムシ",
-                                               "鳥", "カエル", "人の声", "機械音", "雨・風"};
+                                               "セミ", "アブラゼミ", "クマゼミ", "ツクツクボウシ", "ニイニイゼミ", "ヒグラシ",   // JP48
+                                               "ミンミンゼミ", "カナブン", "コガネムシ", "トノサマバッタ", "ショウリョウバッタ", "スズムシ",   // JP48
+                                               "鳥", "カエル", "人の声", "機械音", "雨・風"};   // JP48
 static const char* insectCodes[IM_NCLASS] = {"BG", "KO", "AO", "HA", "FL", "KT", "SE", "AB", "KU", "TK", "NI", "HI", "MI",
                                              "KN", "KG", "TO", "SH", "SZ", "BI", "FR", "HV", "MA", "RW"};
 #define IM_FIRST_OTHER 18                       // labels >= this are not insects
@@ -389,6 +389,9 @@ static void imClassify() {
   else insectMaybeN = 0;
   buzzUpdate();
   ++insectRuns;
+#ifdef SIM_CNN_COST_MS
+  g_millis += SIM_CNN_COST_MS;   // simulator only: what one CNN pass costs on the real board
+#endif
 #ifdef ARDUINO
   insectLastUs = micros() - t0;
   insectSumUs += insectLastUs;

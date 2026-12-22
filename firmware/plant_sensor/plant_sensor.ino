@@ -143,21 +143,22 @@ static_assert(SOIL_RAW_DRY > SOIL_RAW_WATER, "Dry ADC must exceed wet ADC");
 #define RTC_POLL_MS      1000UL   // read the clock once a second
 #define RTC_RETRY_MS    10000UL   // re-probe interval when the chip is missing
 
-// Cyberpunk HUD colours (RGB565). Panels are outlines, not filled blocks.
-#define COL_BG         0x0000
-#define COL_TEXT       0xFFFF
-#define COL_CYAN       0x07FF
-#define COL_CYAN_SOFT  0x87FF   // clock: cyan with a little red so it isn't harsh
-#define COL_MAGENTA    0xF81F
-#define COL_LIME       0xAFE5
-#define COL_AMBER      0xFD20
+// "Soft cards" colours (RGB565): dark slate background, cards a little lighter,
+// one soft accent per sensor, green / amber / red for status.
+#define COL_BG         0x10A3
+#define COL_TEXT       0xF79D
+#define COL_CYAN       0x865B   // also the humidity accent and the record button
+#define COL_CYAN_SOFT  0xF79D
+#define COL_MAGENTA    0xB53C   // also the CO2 accent
+#define COL_LIME       0xAEAF   // also the soil accent
+#define COL_AMBER      0xF5A8
 #define COL_SOIL       COL_LIME
-#define COL_TEMP       COL_AMBER
+#define COL_TEMP       0xEDD0
 #define COL_HUM        COL_CYAN
 #define COL_CO2        COL_MAGENTA
-#define COL_OK         0x07E0
+#define COL_OK         0x6E4F
 #define COL_WARN       COL_AMBER
-#define COL_BAD        0xF986
+#define COL_BAD        0xF36C
 
 // SPI mode 3, 18-bit colour and chunked transfers live in TFT_ILI9488.h.
 TFT_ILI9488 tft(TFT_CS, TFT_DC, TFT_RST);
@@ -219,6 +220,7 @@ Screen currentScreen = SCREEN_HOME;
 SensorId detailSensor = SENSOR_SOIL;
 
 unsigned long lastUiRefresh = 0;
+uint32_t uiLogPulseAt = 0;   // last SD write (the SD icon pulses)
 unsigned long lastTapMs = 0;
 bool touchWasDown = false;
 
@@ -354,8 +356,9 @@ char logName[12] = LOG_NAME;  // log.csv, or log1.csv..log9.csv (see sdPrepare)
 int16_t colTop[PLOT_COLS];
 int16_t colBot[PLOT_COLS];
 
-#define COL_GRID   0x0326
-#define COL_LABEL  0xBDF7
+#define COL_GRID   0x29C8
+#define COL_LABEL  0x9513
+#include "DesignBase.h"
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -399,11 +402,7 @@ void drawHudCorners(int x, int y, int w, int h, uint16_t color, int len) {
   tft.drawFastVLine(x + w - 1, y + h - len, len, color);
 }
 
-void drawHudRules() {
-  tft.drawFastHLine(0, 0, SCREEN_W, COL_MAGENTA);
-  tft.drawFastHLine(0, 2, SCREEN_W, COL_CYAN);
-  tft.drawFastHLine(0, HOME_TOP - 1, SCREEN_W, COL_CYAN);
-}
+void drawHudRules() {}   // design A has no neon rules
 
 // ---------------------------------------------------------------------------
 // Value / status text for each sensor
@@ -875,6 +874,7 @@ void logSample() {
   line += "\r\n";
   bool ok = f.print(line) == line.length();
   f.close();
+  if (ok) uiLogPulseAt = millis();   // the SD icon pulses
   if (!ok) {
     sdReady = false;
     Serial.println("SD: write failed, logging stopped (menu keeps running)");
@@ -900,44 +900,20 @@ void formatClock(char* out) {
   out[8] = '\0';
 }
 
-// Top-right clock in FreeSansBold12pt7b. The custom font stays selected until
-// setFont(NULL), so every other draw path uses the built-in font again.
-void drawClock(bool force) {
-  char shown[12];
-  formatClock(shown);
-  if (!force && strcmp(shown, clockDrawn) == 0) return;
-  memcpy(clockDrawn, shown, 9);
-
-  tft.fillRect(CLOCK_CLEAR_X, CLOCK_CLEAR_Y, CLOCK_CLEAR_W, CLOCK_CLEAR_H, COL_BG);
-  tft.setFont(&FreeSansBold12pt7b);
-  tft.setTextSize(1);
-  tft.setTextColor(COL_CYAN_SOFT);
-  int16_t x1, y1;
-  uint16_t w, h;
-  tft.getTextBounds(shown, 0, CLOCK_BASE, &x1, &y1, &w, &h);
-  int16_t cursorX = (int16_t)((SCREEN_W - 8) - (x1 + (int16_t)w - 1));
-  if (cursorX < CLOCK_CLEAR_X) cursorX = CLOCK_CLEAR_X;
-  tft.setCursor(cursorX, CLOCK_BASE);
-  tft.print(shown);
-  tft.setFont(NULL);
-  tft.setTextSize(1);
-}
+// Top-right time and date (DesignA.h draws it, HH:MM).
+void drawClock(bool force) { drawTopTime(force); }
 
 void drawBootScreen() {
   tft.fillScreen(COL_BG);
   tft.setFont(NULL);
-  drawHudRules();
-  tft.drawFastHLine(0, SCREEN_H - 3, SCREEN_W, COL_CYAN);
-  tft.drawFastHLine(0, SCREEN_H - 1, SCREEN_W, COL_MAGENTA);
-  drawCentered("SPRESENSE", SCREEN_W / 2, 60, 4, COL_CYAN);
-  drawCentered(TR("SENSOR NODE", "センサーノード"), SCREEN_W / 2, 104, 3, COL_MAGENTA);
-  drawCentered(TR("LINKING...", "接続中…"), SCREEN_W / 2, 138, 3, COL_AMBER);
-  drawCentered(TR("Display OK if you can read this", "この文字が見えれば表示は正常です"),
-               SCREEN_W / 2, 170, 2, COL_LABEL);
+  tft.fillRoundRect(10, 30, SCREEN_W - 20, 150, 16, COL_CARD);
+  drawCentered(HAS_SOUND ? TR("Insect sound monitor", "虫の音モニター") : TR("Plant monitor", "植物モニター"), SCREEN_W / 2, 56, 4, HAS_SOUND ? COL_CYAN : COL_LIME);
+  drawCentered(TR("Starting...", "起動中…"), SCREEN_W / 2, 104, 3, COL_TEXT);
+  drawCentered(TR("Display OK if you can read this", "この文字が見えれば表示は正常です"), SCREEN_W / 2, 142, 2, COL_LABEL);
 }
 
 void drawBootStatus(const String& line, int row) {
-  uiTextFit(line, 12, 202 + row * 28, 2, COL_CYAN, ALIGN_LEFT, SCREEN_W - 24);
+  uiTextFit(line, 18, 194 + row * 30, 2, COL_TEXT, ALIGN_LEFT, SCREEN_W - 36);
 }
 
 // sdError in the current language (Serial keeps the English text).
@@ -969,132 +945,43 @@ void drawHomeValue(int i, bool force) {
   if (*unit) uiText(unit, left + vw + 8, y + 42, 4, COL_TEXT);
 }
 
-void drawStatusRow(bool force);
-void drawHomeBar(bool force);
 void drawSoundHome();
+void drawSensorHome();
+void sensorHomeNewValues();
 
+// Home screen (design A, see DesignA.h).
 void drawHome() {
 #if HAS_SOUND
   drawSoundHome();
 #else
-  tft.beginPage();
-  tft.fillScreen(COL_BG);
-  tft.setFont(NULL);
-  if (uiLang == LANG_JA) {
-    int w = uiText("観測ノード", 12, 8, 3, COL_CYAN);
-    uiText("// 大気", 12 + w + 10, 10, 2, COL_MAGENTA);
-  } else {
-    uiText("NODE", 12, 8, 3, COL_CYAN);
-    uiText("// ATMOS", 96, 12, 2, COL_MAGENTA);
-  }
-
-  for (int i = 0; i < SENSOR_COUNT; i++) {
-    int x, y;
-    buttonRect(i, x, y);
-    uint16_t c = SENSOR_COLORS[i];
-    tft.drawRect(x, y, BTN_W, BTN_H, c);
-    tft.drawRect(x + 3, y + 3, BTN_W - 6, BTN_H - 6, c);
-    drawHudCorners(x, y, BTN_W, BTN_H, c, 12);
-    drawCentered(SENSOR_TAG(i), x + BTN_W / 2, y + 8, 3, c);
-    drawHomeValue(i, true);
-  }
-  drawStatusRow(true);
-  tft.drawRect(BTN_MARGIN, HOME_SOUND_Y, SCREEN_W - 2 * BTN_MARGIN, HOME_SOUND_H, COL_CYAN);
-  drawHudCorners(BTN_MARGIN, HOME_SOUND_Y, SCREEN_W - 2 * BTN_MARGIN, HOME_SOUND_H, COL_CYAN, 10);
-  drawHomeBar(true);
-  drawGlobe();
-  drawClock(true);
-  drawHudRules();
-  tft.endPage();
+  drawSensorHome();
 #endif
 }
 
-// ---------------------------------------------------------------------------
-// Status chips on the home screen: SD logging, CO2 sensor, clock, phone link.
-// Each chip is redrawn only when its text or colour changes.
-// ---------------------------------------------------------------------------
 uint8_t phoneLinkState();   // 0 = Bluetooth failed, 1 = waiting, 2 = phone linked
-void micChipText(String& value, uint16_t& color);
-String statusChipDrawn[STATUS_COUNT];
 
-void statusChipText(int i, String& value, uint16_t& color) {
-  switch (i) {
-    case 0:   // SD card
-      if (!sdReady) { value = TR("NO CARD", "SDなし"); color = COL_BAD; }
-      else if (HAS_SENSORS && !recordStarted) { value = TR("WARM-UP", "準備中"); color = COL_WARN; }
-      else if (HAS_SOUND) { value = TR("LOGGING", "記録中"); color = COL_OK; }   // sounds5.csv
-      else { value = String(logName); value.toUpperCase(); color = COL_OK; }
-      break;
-    case 1:   // SCD40 (sensor board) / microphones (sound board)
-#if HAS_SOUND
-      micChipText(value, color);
-      break;
-#endif
-      if (scdState == SCD_ABSENT) { value = TR("MISSING", "未検出"); color = COL_BAD; }
-      else if (scdState == SCD_STOPPING) { value = TR("STARTING", "起動中"); color = COL_WARN; }
-      else if (!readings.scdHasData) { value = TR("WARM-UP", "準備中"); color = COL_WARN; }
-      else if (!scdFresh()) { value = TR("STALE", "更新なし"); color = COL_WARN; }
-      else { value = TR("OK", "正常"); color = COL_OK; }
-      break;
-    case 2:   // clock
-      if (!rtcClockOk) { value = TR("NONE", "なし"); color = COL_BAD; }
-      else if (rtcUsingBoard) { value = TR("BOARD", "内蔵"); color = COL_WARN; }
-      else { value = "RX8130"; color = COL_OK; }
-      break;
-    default: {  // phone
-      uint8_t p = phoneLinkState();
-      if (p == 2) { value = TR("LINKED", "接続中"); color = COL_OK; }
-      else if (p == 1) { value = TR("WAITING", "待機中"); color = COL_LABEL; }
-      else { value = TR("BT FAIL", "BT異常"); color = COL_BAD; }
-    }
-  }
-}
-
-void drawStatusRow(bool force) {
-  static const char* tags[STATUS_COUNT] = {"SD", HAS_SOUND ? "MIC" : "CO2", "CLOCK", "PHONE"};
-  static const char* tagsJa[STATUS_COUNT] = {"SD", HAS_SOUND ? "マイク" : "CO2", "時計", "スマホ"};
-  for (int i = 0; i < STATUS_COUNT; i++) {
-    String value;
-    uint16_t color;
-    statusChipText(i, value, color);
-    String key = value + "/" + String(color);
-    if (!force && key == statusChipDrawn[i]) continue;
-    statusChipDrawn[i] = key;
-    int x = BTN_MARGIN + i * (STATUS_W + STATUS_GAP);
-    tft.setFont(NULL);
-    tft.fillRect(x, STATUS_Y, STATUS_W, STATUS_H, COL_BG);
-    tft.drawRect(x, STATUS_Y, STATUS_W, STATUS_H, COL_GRID);
-    // Dot and tag on the first line, value below. Both size 2 (16/20 px tall).
-    tft.fillCircle(x + 11, STATUS_Y + 12, 5, color);
-    const char* tag = TR(tags[i], tagsJa[i]);
-    uiText(tag, x + 22, STATUS_Y + (uiIsAscii(tag) ? 5 : 2), 2, COL_LABEL);
-    uiTextFit(value, x + 6, STATUS_Y + 25, 2, color, ALIGN_LEFT, STATUS_W - 10);
-  }
-}
-
+// Detail screen: big value + unit on the left, the status word on the right
+// (one off-screen row, so it never flickers), then a line of detail below.
 void drawDetailValue(bool force) {
   String v = valueText(detailSensor);
-  if (force || v != detailValueDrawn) {
-    detailValueDrawn = v;
-    tft.setFont(NULL);
-    tft.fillRect(0, DETAIL_VALUE_Y, SCREEN_W, DETAIL_VALUE_H, COL_BG);
-    tft.setTextSize(DETAIL_VALUE_SIZE);
-    tft.setTextColor(COL_TEXT);
-    tft.setCursor(12, DETAIL_VALUE_Y + 2);
-    tft.print(v);
-    if (v != "--") {
-      uiText(SENSOR_UNIT(detailSensor), 12 + v.length() * 6 * DETAIL_VALUE_SIZE + 12,
-             DETAIL_VALUE_Y + 16, 4, SENSOR_COLORS[detailSensor]);
-    }
-  }
-
   uint16_t color;
   String s = statusText(detailSensor, color);
-  if (force || s != detailStatusDrawn) {
+  String key = v + "/" + s + "/" + String(color);
+  if (force || key != detailValueDrawn) {
+    detailValueDrawn = key;
+    canvasClear(SCREEN_W - 16, 48, COL_BG);
+    int w = canvasNumber(v.c_str(), 6, 40, COL_TEXT);
+    if (v != "--") canvasText(SENSOR_UNIT(detailSensor), 6 + w + 8, 14, 24, SENSOR_COLORS[detailSensor]);
+    if (detailSensor != SENSOR_SOIL) {
+      int px = 24; if (canvasTextWidth(s.c_str(), px) > 250) px = 20;
+      canvasText(s.c_str(), SCREEN_W - 20 - canvasTextWidth(s.c_str(), px), (48 - px) / 2, px, color);
+    }
+    canvasPush(8, DETAIL_VALUE_Y, SCREEN_W - 16, 48);
+  }
+  if (detailSensor == SENSOR_SOIL && (force || s != detailStatusDrawn)) {   // soil: volts / ADC line
     detailStatusDrawn = s;
-    tft.setFont(NULL);
     tft.fillRect(0, DETAIL_STATUS_Y, SCREEN_W, DETAIL_STATUS_H, COL_BG);
-    uiTextFit(s, 12, DETAIL_STATUS_Y + 1, detailSensor == SENSOR_SOIL ? 2 : 3, color, ALIGN_LEFT, SCREEN_W - 24);
+    uiTextFit(s, 14, DETAIL_STATUS_Y + 3, 2, COL_LABEL, ALIGN_LEFT, SCREEN_W - 28);
   }
 }
 
@@ -1103,20 +990,13 @@ void drawDetail() {
   tft.fillScreen(COL_BG);
   tft.setFont(NULL);
   uint16_t accent = SENSOR_COLORS[detailSensor];
-
-  tft.drawRect(BACK_X, BACK_Y, BACK_W, BACK_H, accent);
-  drawHudCorners(BACK_X, BACK_Y, BACK_W, BACK_H, accent, 7);
-  drawCentered(TR("BACK", "戻る"), BACK_X + BACK_W / 2, BACK_Y + 4, 3, accent);
-
+  drawBackPill(COL_CARD);
   int titleLeft = BACK_X + BACK_W + 6;
-  int titleRight = GLOBE_X0 - 6;
+  int titleRight = TB_ICON_X + 3 * 22 - 6;
   uiTextFit(SENSOR_TAG(detailSensor), (titleLeft + titleRight) / 2, 8, 3, accent, ALIGN_CENTER, titleRight - titleLeft);
-
   drawDetailValue(true);
   drawGraph(true);
-  drawGlobe();
   drawClock(true);
-  drawHudRules();
   tft.endPage();
 }
 
@@ -1133,8 +1013,9 @@ void showDetail(SensorId id) {
 
 void refreshScreenValues() {
   if (currentScreen == SCREEN_HOME) {
-    if (HAS_SENSORS) for (int i = 0; i < SENSOR_COUNT; i++) drawHomeValue(i, false);
-    drawStatusRow(false);
+#if HAS_SENSORS
+    sensorHomeNewValues();   // values glide to the new reading (DesignA.h)
+#endif
   } else if (currentScreen == SCREEN_DETAIL) {
     drawDetailValue(false);
     drawGraph(false);
@@ -1169,135 +1050,7 @@ static void homeLine(const String& text, int x, int y, int w, int h, uint8_t siz
   tft.drawRGBBitmapStride(x, y, c.getBuffer(), w, h, SCREEN_W);
 }
 
-String homeBarDrawn;
-#if HAS_SENSORS
-// Sensor board: the bottom bar sums up the air (same thresholds as the CO2 screen).
-void drawHomeBar(bool force) {
-  uint16_t color = COL_LABEL;
-  String text;
-  if (!scdAvailable()) text = TR("AIR: waiting for the CO2 sensor", "空気: CO2センサー待ち");
-  else text = String(TR("AIR: ", "空気: ")) + statusText(SENSOR_CO2, color);
-  String key = text + "/" + String(color);
-  if (!force && key == homeBarDrawn) return;
-  homeBarDrawn = key;
-  homeLine(text, BTN_MARGIN + 12, HOME_SOUND_Y + (HOME_SOUND_H - 24) / 2, SCREEN_W - 2 * BTN_MARGIN - 24, 24, 3, color);
-}
-void micChipText(String& value, uint16_t& color) { value = ""; color = COL_LABEL; }
-#else
-// ---------------------------------------------------------------------------
-// Sound board home: what the mics hear (big), four level bars, status chips,
-// and a bar that opens the SOUND / recording screen.
-// ---------------------------------------------------------------------------
-#define SH_PANEL_X   BTN_MARGIN
-#define SH_PANEL_W   (SCREEN_W - 2 * BTN_MARGIN)
-#define SH_INSECT_Y  (HOME_TOP + BTN_VGAP)          // 46
-#define SH_INSECT_H  112
-#define SH_MIC_Y     (SH_INSECT_Y + SH_INSECT_H + 6) // 164
-#define SH_MIC_H     (STATUS_Y - 6 - SH_MIC_Y)       // 60
-#define SH_MIC_BAR_Y (SH_MIC_Y + 30)
-#define SH_MIC_BAR_H 20
-#define SH_MIC_COL_W ((SH_PANEL_W - 16) / 4)
-#define SH_MIC_BAR_W (SH_MIC_COL_W - 14)
-
-String shInsectDrawn, shDetailDrawn;
-int shMicWidth[4];
-uint16_t shMicColor[4];
-
-void micChipText(String& value, uint16_t& color) {
-  if (soundFault) { value = TR("FAULT", "異常"); color = COL_BAD; }
-  else if (soundRunning && millis() - soundLastData < 1000) { value = TR("ON", "動作中"); color = COL_OK; }
-  else if (soundStartPending || soundRetryAt || !soundArmed) { value = TR("STARTING", "起動中"); color = COL_WARN; }
-  else { value = TR("OFF", "停止"); color = COL_BAD; }
-}
-
-// Second line under the result: how sure, or what the board is doing.
-static String soundHomeDetail(uint16_t& color) {
-  color = COL_LABEL;
-  if (!soundRunning) return soundArmed ? soundStatusShown() : String(TR("Mic starts after Bluetooth", "Bluetoothの後にマイク起動"));
-  if (insectLabel < 0) return TR("Collecting the first second of sound", "最初の1秒を集めています");
-  if (insectLabel == 0 && insectMaybeN) return TR("Not sure yet - likely insects", "まだ確定できません（候補）");
-  if (insectLabel == 0) return TR("Listening", "聞いています");
-  if (insectIsInsect(insectLabel)) {
-    color = COL_TEXT;
-    return String(TR("Confidence ", "確信度 ")) + String((int)(insectConf * 100 + 0.5f)) + "%";
-  }
-  return TR("Not an insect", "虫ではない音");
-}
-
-void drawHomeBar(bool force) {   // the big result + its detail line
-  String text; uint16_t color;
-  insectText(text, color, false, SH_PANEL_W - 24);
-  if (text.startsWith("音: ")) text = text.substring(strlen("音: "));
-  String key = text + "/" + String(color);
-  if (force || key != shInsectDrawn) {
-    shInsectDrawn = key;
-    homeLine(text, SH_PANEL_X + 6, SH_INSECT_Y + 36, SH_PANEL_W - 12, 32, 4, color);
-  }
-  uint16_t dc;
-  String detail = soundHomeDetail(dc);
-  if (text.startsWith("Mosquito") || text.startsWith("Housefly")) {   // wing-beat detector, not the CNN
-    detail = TR("Wing-beat detector (test)", "羽音の検出（テスト中）"); dc = COL_LABEL;
-  }
-  key = detail + "/" + String(dc);
-  if (force || key != shDetailDrawn) {
-    shDetailDrawn = key;
-    homeLine(detail, SH_PANEL_X + 6, SH_INSECT_Y + 78, SH_PANEL_W - 12, 24, 2, dc);
-  }
-}
-
-static void drawSoundHomeMics(bool force) {
-  static const uint16_t micColors[] = {COL_CYAN, COL_LIME, COL_AMBER, COL_MAGENTA};
-  const bool live = soundRunning && !soundFault && millis() - soundLastData < 1000;
-  const uint32_t now = millis();
-  for (int ch = 0; ch < 4; ++ch) {
-    const int x = SH_PANEL_X + 8 + ch * SH_MIC_COL_W + 7;
-    const int w = live ? constrain((int)((soundDb[ch] + 90) * SH_MIC_BAR_W / 90), 0, SH_MIC_BAR_W) : 0;
-    const bool clipped = live && soundClipUntil[ch] && (int32_t)(soundClipUntil[ch] - now) > 0;
-    const uint16_t c = clipped ? COL_BAD : micColors[ch];
-    if (force) {
-      const char name[] = {'M', 'I', 'C', ' ', (char)('A' + ch), 0};
-      uiText(name, x, SH_MIC_Y + 8, 2, micColors[ch]);
-      tft.drawRect(x - 2, SH_MIC_BAR_Y - 2, SH_MIC_BAR_W + 4, SH_MIC_BAR_H + 4, micColors[ch]);
-      tft.fillRect(x, SH_MIC_BAR_Y, SH_MIC_BAR_W, SH_MIC_BAR_H, COL_BG);
-      shMicWidth[ch] = 0; shMicColor[ch] = c;
-    }
-    if (w == shMicWidth[ch] && c == shMicColor[ch]) continue;
-    if (c != shMicColor[ch]) tft.fillRect(x, SH_MIC_BAR_Y, w, SH_MIC_BAR_H, c);
-    else if (w > shMicWidth[ch]) tft.fillRect(x + shMicWidth[ch], SH_MIC_BAR_Y, w - shMicWidth[ch], SH_MIC_BAR_H, c);
-    if (w < shMicWidth[ch]) tft.fillRect(x + w, SH_MIC_BAR_Y, shMicWidth[ch] - w, SH_MIC_BAR_H, COL_BG);
-    shMicWidth[ch] = w; shMicColor[ch] = c;
-  }
-}
-
-void drawSoundHome() {
-  tft.beginPage();
-  tft.fillScreen(COL_BG);
-  tft.setFont(NULL);
-  if (uiLang == LANG_JA) {
-    int w = uiText("音ノード", 12, 8, 3, COL_CYAN);
-    uiText("// 虫", 12 + w + 10, 10, 2, COL_MAGENTA);
-  } else {
-    uiText("NODE", 12, 8, 3, COL_CYAN);
-    uiText("// SOUND", 96, 12, 2, COL_MAGENTA);
-  }
-  tft.drawRect(SH_PANEL_X, SH_INSECT_Y, SH_PANEL_W, SH_INSECT_H, COL_LIME);
-  tft.drawRect(SH_PANEL_X + 3, SH_INSECT_Y + 3, SH_PANEL_W - 6, SH_INSECT_H - 6, COL_LIME);
-  drawHudCorners(SH_PANEL_X, SH_INSECT_Y, SH_PANEL_W, SH_INSECT_H, COL_LIME, 12);
-  uiText(TR("HEARING NOW", "いま聞こえる音"), SH_PANEL_X + 12, SH_INSECT_Y + 9, 2, COL_LIME);
-  tft.drawRect(SH_PANEL_X, SH_MIC_Y, SH_PANEL_W, SH_MIC_H, COL_GRID);
-  drawStatusRow(true);
-  tft.drawRect(BTN_MARGIN, HOME_SOUND_Y, SCREEN_W - 2 * BTN_MARGIN, HOME_SOUND_H, COL_CYAN);
-  drawHudCorners(BTN_MARGIN, HOME_SOUND_Y, SCREEN_W - 2 * BTN_MARGIN, HOME_SOUND_H, COL_CYAN, 10);
-  homeLine(TR("MIC LEVELS / RECORD 20s  >", "マイク詳細・20秒録音  >"), BTN_MARGIN + 12,
-           HOME_SOUND_Y + (HOME_SOUND_H - 24) / 2, SCREEN_W - 2 * BTN_MARGIN - 24, 24, 3, COL_CYAN);
-  drawHomeBar(true);
-  drawSoundHomeMics(true);
-  drawGlobe();
-  drawClock(true);
-  drawHudRules();
-  tft.endPage();
-}
-#endif
+#include "DesignA.h"
 
 uint8_t phoneLinkState() {
   if (!telemetryReady || telemetryBle == nullptr) return 0;
@@ -1339,24 +1092,23 @@ void handleTap(int x, int y) {
   Serial.print(touchRawY);
   Serial.println(")");
 
-  if (globeHit(x, y)) {
+  // Language pill (home screen top bar).
+  if (currentScreen == SCREEN_HOME && langHit(x, y)) {
     uiLang = uiLang == LANG_JA ? LANG_EN : LANG_JA;
     Serial.println(uiLang == LANG_JA ? "Language: Japanese" : "Language: English");
-    if (currentScreen == SCREEN_HOME) showHome();
-    else if (currentScreen == SCREEN_DETAIL) showDetail(detailSensor);
-#if HAS_SOUND
-    else drawSoundScreen();
-#endif
+    showHome();
     return;
   }
-
+  // BACK on the detail / SOUND screens: the pill lights up first.
+  const bool backHit = x < BACK_X + BACK_W + 20 && y < BACK_Y + BACK_H + 16;
 #if HAS_SOUND
-  if (currentScreen == SCREEN_HOME) {   // sound board: the bottom bar opens SOUND
-    if (x >= BTN_MARGIN && x < SCREEN_W - BTN_MARGIN && y >= HOME_SOUND_Y - 4) showSound();
+  if (currentScreen == SCREEN_HOME) {
+    if (recordButtonHit(x, y)) { recordButtonPressed(); showSound(); }
     return;
   }
   if (currentScreen == SCREEN_SOUND) {
-    if (x < 100 && y < 44) {
+    if (backHit) {
+      drawBackPill(COL_PRESS);
       leaveSound();
       showHome();
       return;
@@ -1364,36 +1116,55 @@ void handleTap(int x, int y) {
     soundTap(x, y);
     return;
   }
-#endif
+#else
   if (currentScreen == SCREEN_HOME) {
-    for (int i = 0; i < SENSOR_COUNT; i++) {
-      int bx, by;
-      buttonRect(i, bx, by);
-      if (x >= bx && x < bx + BTN_W && y >= by && y < by + BTN_H) {
-        Serial.print("Open: ");
-        Serial.println(SENSOR_NAMES[i]);
-        showDetail((SensorId)i);
-        return;
-      }
+    int i;
+    if (sensorCardHit(x, y, i)) {
+      Serial.print("Open: ");
+      Serial.println(SENSOR_NAMES[i]);
+      sensorCardPressed(i);   // instant outline, then the detail page
+      showDetail((SensorId)i);
     }
-  } else {
-    // Generous hit area around the Back button.
-    if (x < BACK_X + BACK_W + 20 && y < BACK_Y + BACK_H + 16) {
-      Serial.println("Back to home");
-      showHome();
-    }
+    return;
   }
+  if (backHit) {
+    Serial.println("Back to home");
+    drawBackPill(COL_PRESS);
+    showHome();
+  }
+#endif
 }
 
+// A finger held 1.5 s on the home title opens the screen-speed self-test.
+uint32_t touchDownAt = 0;
+int touchDownX = 0, touchDownY = 0;
+bool touchHoldDone = false;
 void updateTouch() {
   int x, y;
   bool down = readTouch(x, y);
   // Act only on a new press (edge), and not more often than the debounce time.
   if (down && !touchWasDown && millis() - lastTapMs > TOUCH_DEBOUNCE_MS) {
     lastTapMs = millis();
+    touchDownAt = millis(); touchDownX = x; touchDownY = y; touchHoldDone = false;
     handleTap(x, y);
   }
+  if (down && touchWasDown && !touchHoldDone && currentScreen == SCREEN_HOME &&
+      touchDownX < TB_LANG_X - 8 && touchDownY < HOME_TOP && millis() - touchDownAt >= 1500) {
+    touchHoldDone = true;
+    runSpeedTest();
+    down = false;
+  }
   touchWasDown = down;
+}
+
+void updateScd40();
+// Keeps the board's work going while a blocking screen (speed test) waits.
+void serviceBackground() {
+  serviceSound();
+  serviceBluetooth();
+#if HAS_SENSORS
+  updateScd40();
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -2115,8 +1886,9 @@ void setup() {
   pinMode(TOUCH_CS, OUTPUT);
   digitalWrite(TOUCH_CS, HIGH);
 
-  Serial.println("TFT: begin");
-  tft.begin(TFT_SPI_HZ);
+  tftMHz = loadTftMHz();
+  Serial.print("TFT: begin at "); Serial.print(tftMHz); Serial.println(" MHz");
+  tft.begin((uint32_t)tftMHz * 1000000UL);
   Serial.println(tft.enablePageBuffer() ? "TFT: buffered page transitions enabled (75 KB)" : "TFT: page buffer unavailable; direct drawing");
   if (HAS_SOUND) tft.idle = serviceSound;   // keep draining audio during long screen redraws
   // SDO/MISO is not connected (it would block the touch controller), so the
@@ -2129,6 +1901,11 @@ void setup() {
   bool touchOk = ts.begin();
   ts.setRotation(1);
   Serial.println(touchOk ? "Touch: OK" : "Touch: begin() failed");
+  if (tftMHz != 8 && ts.touched()) {            // finger on the screen at power-up: safe speed
+    tftMHz = 8; saveTftMHz(8); tft.setSpeed(8000000UL);
+    Serial.println("TFT: screen held at power-up, speed reset to 8 MHz");
+    drawBootScreen();
+  }
   drawBootStatus(touchOk ? TR("Touch: OK", "タッチ: OK") : TR("Touch: init failed", "タッチ: 初期化失敗"), 0);
 
   // Shared by the SCD40 and the RTC. Detection below may end and begin Wire
@@ -2230,7 +2007,6 @@ void retryBluetooth() {
     scdSetState(SCD_STOPPING);
     scdStateSince = millis() - SCD40_STOP_WAIT_MS;   // already waited
   }
-  if (currentScreen == SCREEN_HOME) drawStatusRow(true);
 }
 
 // Always-on insect detection starts once Bluetooth has started (or given up),
@@ -2262,11 +2038,11 @@ void loop() {
   soundHealthReport();
   drawSoundLive(false);
   unsigned long now = millis();
-  static unsigned long lastHomeDraw = 0;
-  if (currentScreen == SCREEN_HOME && now - lastHomeDraw >= 200) {
-    lastHomeDraw = now;
-    drawHomeBar(false);
-    drawSoundHomeMics(false);
+  static unsigned long lastFrame = 0;
+  if (now - lastFrame >= 30) {                 // ~30 animation frames a second, small regions only
+    lastFrame = now;
+    soundHomeTick();
+    if (currentScreen == SCREEN_HOME) updateTopBar();
   }
 #else
   updateTouch();
@@ -2298,16 +2074,11 @@ void loop() {
     refreshScreenValues();
   }
   serviceBluetooth();
-  static unsigned long lastBarDraw = 0;
-  if (currentScreen == SCREEN_HOME && now - lastBarDraw >= 1000) {
-    lastBarDraw = now;
-    drawHomeBar(false);
+  static unsigned long lastFrame = 0;
+  if (millis() - lastFrame >= 25) {            // animation frame
+    lastFrame = millis();
+    if (currentScreen == SCREEN_HOME) { sensorHomeTick(); updateTopBar(); }
   }
 #endif
-  static unsigned long lastStatusCheck = 0;
-  if (currentScreen == SCREEN_HOME && now - lastStatusCheck >= 500) {
-    lastStatusCheck = now;
-    drawStatusRow(false);
-  }
-  delay(2);
+  delay(1);
 }

@@ -1,0 +1,357 @@
+// Simulator tests for firmware v17 (design A + animations), both boards.
+// Build: g++ -std=gnu++17 -O1 -Ishim -I<gfx> -I<sketch> -DARDUINO=10819 -DBOARD_ROLE=1|2 main17.cpp Adafruit_GFX.cpp
+#include "Arduino.h"
+#include "SPI.h"
+#include "Wire.h"
+#include "XPT2046_Touchscreen.h"
+#include "RTC.h"
+uint32_t g_millis = 0; int g_pin[64]; int g_analog = 410; bool g_touch = false; TS_Point g_touchPoint;
+bool (*g_touchScript)() = nullptr;
+bool g_sdPresent = true; int g_audioReads = 0; bool notifyOn = false;
+bool g_spiTiming = false; uint32_t g_readGapMax = 0, g_lastRead = 0, g_backlogMax = 0;
+int g_missing = 0;
+#define UI_MISSING_GLYPH() (g_missing++)
+int g_overflow = 0;
+#define UI_TEXT_OVERFLOW(s) (g_overflow++, printf("   TEXT TOO WIDE: %s\n", (s)))
+HardwareSerial Serial; SimILI9488 g_lcd; SPIClass SPI; TwoWire Wire; RTCClass RTC;
+int g_i2cFailNext = 0; uint16_t g_scdCo2 = 0x0320, g_scdT = 0x6666, g_scdRh = 0x5000; bool g_scdDataReady = false; int g_busClears = 0; bool g_scdMeasuring = false; uint32_t g_scdStartedAt = 0;
+int g_audioModeErr = 0; uint32_t g_audioFifo = 0;
+std::vector<int16_t> g_audioData; size_t g_audioPos = 0; uint32_t g_audioT0 = 0; int g_audioStarts = 0;
+int g_bleFailNext = 0, g_bleBeginCalls = 0, g_bleBeganWhileScdMeasuring = 0;
+#ifndef SKETCH
+#define SKETCH "../v16/src/main.ino"
+#endif
+#include SKETCH
+
+static int fails = 0;
+static void check(const char* what, bool ok, const std::string& extra = "") {
+  printf("%s %s%s%s\n", ok ? "PASS" : "FAIL", what, extra.empty() ? "" : "  -> ", extra.c_str());
+  if (!ok) fails++;
+}
+static std::string fmt(const char* f, ...) { char b[512]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a); return b; }
+static void dump(const char* name) {
+  int W = g_lcd.W(), H = g_lcd.H(); FILE* f = fopen(name, "wb"); fprintf(f, "P6\n%d %d\n255\n", W, H);
+  for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { uint32_t c = g_lcd.fb[y * 480 + x]; unsigned char px[3] = {(unsigned char)(c >> 16), (unsigned char)(c >> 8), (unsigned char)c}; fwrite(px, 1, 3, f); }
+  fclose(f);
+}
+static int lcdErrors() { int n = (int)g_lcd.errors.size(); for (auto& e : g_lcd.errors) printf("   LCD ERROR: %s\n", e.c_str()); g_lcd.errors.clear(); return n; }
+static void healthy() {
+  readings = {405, 38.6f, true, 26.8f, 32.3f, 772};
+  scdState = SCD_RUNNING; scdLastData = millis(); sdReady = true; recordStarted = true; strcpy(logName, HAS_SOUND ? "sounds5.csv" : "log.csv");
+  rtcClockOk = true; rtcUsingBoard = false; notifyOn = true; rtcYear = 2026; rtcMon = 12; rtcDay = 22; rtcH = 13; rtcM = 45;
+}
+// Touch at screen (x, y): raw values for the panel's flipped axes.
+static void rawFor(int x, int y) {
+  g_touchPoint.x = (int16_t)(TOUCH_X_MAX - (long)x * (TOUCH_X_MAX - TOUCH_X_MIN) / (SCREEN_W - 1));
+  g_touchPoint.y = (int16_t)(TOUCH_Y_MAX - (long)y * (TOUCH_Y_MAX - TOUCH_Y_MIN) / (SCREEN_H - 1));
+  g_touchPoint.z = 500;
+}
+// Scripted touches: (start ms, x, y, held ms).
+struct Tap { uint32_t at; int x, y; uint32_t hold; };
+static std::vector<Tap> g_taps;
+static bool scriptTouch() {
+  for (auto& t : g_taps) if (g_millis >= t.at && g_millis < t.at + t.hold) { rawFor(t.x, t.y); return true; }
+  return false;
+}
+
+#if HAS_SENSORS
+// ---- SCD40 robustness: drive the real state machine with a fake sensor ----
+struct ScdRun { int dashMs = 0, lostEvents = 0, reads = 0, staleMs = 0, recoverMs = -1; };
+static ScdRun runScd(uint32_t ms, int failAtMs = -1, int failCount = 0, uint32_t failHoldMs = 0, int resetAtMs = -1) {
+  ScdRun r; bool wasAbsent = scdState == SCD_ABSENT;
+  uint32_t lastData = scdLastData;
+  for (uint32_t t = 0; t < ms; t += 20) {
+    g_millis += 20;
+    { static uint32_t startSeen = 0xFFFFFFFF, nextDue = 0;
+      if (g_scdMeasuring) {
+        if (g_scdStartedAt != startSeen) { startSeen = g_scdStartedAt; nextDue = g_scdStartedAt + 5000; }
+        if (g_millis >= nextDue) { g_scdDataReady = true; nextDue += 5000; }
+      } }
+    if (resetAtMs >= 0 && (int)t == resetAtMs) { g_scdMeasuring = false; g_scdDataReady = false; }
+    if (failAtMs >= 0 && (int)t == failAtMs) g_i2cFailNext = failCount;
+    if (failHoldMs && t >= (uint32_t)failAtMs && t < (uint32_t)failAtMs + failHoldMs) g_i2cFailNext = 1000;
+    if (failHoldMs && t == (uint32_t)failAtMs + failHoldMs) g_i2cFailNext = 0;
+    updateScd40();
+    if (scdState == SCD_ABSENT && !wasAbsent) r.lostEvents++;
+    wasAbsent = scdState == SCD_ABSENT;
+    if (scdLastData != lastData) { r.reads++; lastData = scdLastData; }
+    if (valueText(SENSOR_CO2) == "--") r.dashMs += 20;
+    if (!scdFresh()) r.staleMs += 20;
+    if (resetAtMs >= 0 && (int)t > resetAtMs && r.recoverMs < 0 && scdLastData > g_millis - 20) r.recoverMs = (int)t - resetAtMs;
+  }
+  return r;
+}
+static void testScd() {
+  scdMarkLost("test start"); g_i2cFailNext = 0;
+  runScd(9000);
+  check("SCD40 detected and measuring", scdState == SCD_RUNNING && readings.scdHasData);
+  ScdRun a = runScd(60000);
+  check("SCD40 60 s normal: 12 reads, never --", a.reads >= 11 && a.dashMs == 0, fmt("reads %d, -- %d ms", a.reads, a.dashMs));
+  ScdRun b = runScd(30000, 2000, 6);
+  check("SCD40 short glitch: no --, no restart", b.dashMs == 0 && b.lostEvents == 0, fmt("-- %d ms, restarts %d", b.dashMs, b.lostEvents));
+  ScdRun d = runScd(90000, 1000, 0, 70000);
+  check("SCD40 gone 70 s: one re-detect, then back", d.lostEvents == 1 && scdState == SCD_RUNNING, fmt("restarts %d", d.lostEvents));
+  ScdRun e = runScd(90000, -1, 0, 0, 3000);
+  check("SCD40 restarts itself: back with data", e.recoverMs >= 0 && readings.scdHasData, fmt("back after %d ms", e.recoverMs));
+  i2cScanDone = false; scdMarkLost("test"); g_i2cFailNext = 100000; runScd(12000);
+  check("SCD40 absent -> ABSENT", scdState == SCD_ABSENT);
+  g_i2cFailNext = 0; runScd(16000);
+  check("SCD40 back -> RUNNING with data", scdState == SCD_RUNNING && readings.scdHasData);
+}
+
+static void testSensorTexts() {
+  // Every pill word must fit its pill, and every bottom message the bar, in both languages.
+  int bad = 0, n = 0;
+  for (int lang = 0; lang < 2; ++lang) {
+    uiLang = lang ? LANG_JA : LANG_EN;
+    struct V { float soil, t, h; uint16_t c; Scd40State st; bool data; bool sd; } vs[] = {
+      {38, 25, 40, 700, SCD_RUNNING, true, true}, {10, 15, 20, 900, SCD_RUNNING, true, true}, {80, 31, 80, 1500, SCD_RUNNING, true, false},
+      {50, 22, 50, 2600, SCD_RUNNING, true, true}, {50, 22, 50, 700, SCD_ABSENT, false, true}, {50, 22, 50, 700, SCD_STOPPING, false, true}};
+    for (auto& v : vs) {
+      readings.soilPct = v.soil; readings.tempC = v.t; readings.humidity = v.h; readings.co2 = v.c; scdState = v.st; readings.scdHasData = v.data; sdReady = v.sd;
+      for (int i = 0; i < SENSOR_COUNT; ++i) {
+        uint16_t c; String t = pillText((SensorId)i, c); ++n;
+        if (canvasTextWidth(t.c_str(), 20) + 34 > CARD_W - 28) { bad++; printf("   pill too wide: %s\n", t.c_str()); }
+      }
+      uint16_t c; String m = homeMessage(c); ++n;
+      if (canvasTextWidth(m.c_str(), 20) > 460 - 40) { bad++; printf("   message too wide: %s (%d px)\n", m.c_str(), canvasTextWidth(m.c_str(), 20)); }
+    }
+  }
+  check("pill words and bottom messages fit (both languages)", bad == 0, fmt("%d texts checked, %d too wide", n, bad));
+  uiLang = LANG_JA; healthy();
+  readings.soilPct = 25; { uint16_t c; String t = pillText(SENSOR_SOIL, c); check("soil 25 % -> 乾いている", t == "乾いている" && c == COL_WARN, t.c_str()); }
+  readings.soilPct = 75; { uint16_t c; String t = pillText(SENSOR_SOIL, c); check("soil 75 % -> 湿りすぎ", t == "湿りすぎ", t.c_str()); }
+  readings.soilPct = 50; { uint16_t c; String t = pillText(SENSOR_SOIL, c); check("soil 50 % -> ちょうど良い", t == "ちょうど良い" && c == COL_OK, t.c_str()); }
+  healthy(); { uint16_t c; String m = homeMessage(c); check("all fine -> 'すべて正常' message", m.startsWith("すべて正常") && c == COL_OK, m.c_str()); }
+  readings.co2 = 1500; readings.soilPct = 20; { uint16_t c; String m = homeMessage(c); check("CO2 1500 + dry soil -> ventilate first, +1 more", m.startsWith("換気してください") && std::string(m.c_str()).find("ほか1件") != std::string::npos && c == COL_BAD, m.c_str()); }
+  healthy();
+}
+
+static void testCountUp() {
+  healthy(); uiLang = LANG_JA; showHome();
+  readings.co2 = 1520; readings.tempC = 27.4f;
+  sensorHomeNewValues();
+  // Run animation frames as loop() would, with real SPI time; stop the ADC overwriting soil.
+  g_spiTiming = true;
+  const uint32_t t0 = g_millis; int frames = 0; std::string lastCo2;
+  uint64_t bytes0 = g_lcd.bytes; std::vector<std::string> seen;
+  while (g_millis - t0 < 1200) {
+    uint32_t before = g_millis; sensorHomeTick(); updateTopBar();
+    if (cardNumDrawn[SENSOR_CO2].c_str() != lastCo2) { lastCo2 = cardNumDrawn[SENSOR_CO2].c_str(); seen.push_back(lastCo2); frames++; }
+    if (g_millis == before) g_millis += 25;
+  }
+  g_spiTiming = false;
+  const double ms = (double)(g_millis - t0);
+  check("CO2 counts up and lands exactly on 1520", cardNumDrawn[SENSOR_CO2] == "1520" && seen.size() >= 6,
+        fmt("%zu steps: %s ... %s", seen.size(), seen.front().c_str(), seen.back().c_str()));
+  check("temperature lands on 27.4", cardNumDrawn[SENSOR_TEMP] == "27.4", cardNumDrawn[SENSOR_TEMP].c_str());
+  // frame rate while 2 numbers glide (8 MHz, real transfer time)
+  int co2Frames = 0; for (size_t i = 1; i < seen.size(); ++i) co2Frames++;
+  check("count-up runs at >= 15 frames/s at 8 MHz", co2Frames >= 7, fmt("%d CO2 frames in the 450 ms glide", co2Frames));
+  printf("   bytes sent during 1.2 s of animation: %llu (%.0f%% of the 8 MHz link)\n", (unsigned long long)(g_lcd.bytes - bytes0),
+         100.0 * (g_lcd.bytes - bytes0) * 8 / 8e6 / (ms / 1000.0));
+  // a reading that did not change sends nothing
+  uint64_t b1 = g_lcd.bytes; sensorHomeNewValues(); for (int i = 0; i < 20; ++i) { g_millis += 25; sensorHomeTick(); updateTopBar(); }
+  check("no change -> nothing redrawn", g_lcd.bytes == b1, fmt("%llu bytes", (unsigned long long)(g_lcd.bytes - b1)));
+  // pill colour fades when the word changes
+  readings.co2 = 700; sensorHomeNewValues(); b1 = g_lcd.bytes;
+  for (int i = 0; i < 30; ++i) { g_millis += 25; sensorHomeTick(); }
+  check("CO2 pill changes to 良好", pillDrawn[SENSOR_CO2].startsWith("良好"), pillDrawn[SENSOR_CO2].c_str());
+}
+
+static void testPageTimes() {
+  healthy(); g_spiTiming = true;
+  for (uint32_t mhz : {8u, 16u}) {
+    tft.setSpeed(mhz * 1000000UL);
+    uint32_t t0 = g_millis; showHome(); uint32_t home = g_millis - t0;
+    t0 = g_millis; int x, y; cardRect(SENSOR_HUM, x, y); sensorCardPressed(SENSOR_HUM); uint32_t ring = g_millis - t0;
+    t0 = g_millis; showDetail(SENSOR_HUM); uint32_t detail = g_millis - t0;
+    printf("   %2u MHz: home page %u ms, tap outline %u ms, detail page %u ms\n", mhz, home, ring, detail);
+    if (mhz == 8) check("tap outline appears within 10 ms", ring <= 10, fmt("%u ms", ring));
+  }
+  tft.setSpeed(8000000UL); g_spiTiming = false; showHome();
+}
+#endif   // HAS_SENSORS
+
+#if HAS_SOUND
+static std::vector<int16_t> loadWav4(const char* path) {
+  std::vector<int16_t> v; FILE* f = fopen(path, "rb"); if (!f) { printf("   cannot open %s\n", path); return v; }
+  std::vector<uint8_t> d; uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) d.insert(d.end(), b, b + n); fclose(f);
+  size_t p = 12; while (p + 8 <= d.size()) { uint32_t len; memcpy(&len, &d[p + 4], 4);
+    if (!memcmp(&d[p], "data", 4)) { v.resize(len / 2); memcpy(v.data(), &d[p + 8], len); break; } p += 8 + len + (len & 1); }
+  return v;
+}
+// Real recordings through the whole sketch WITH real SPI time: the home screen
+// animates (name fades, list slides, bars glide) while the mic must keep up.
+static void testInsectLive() {
+  const char* D = "/home/claude/edgeai/rec/ot_upload/";
+  struct Part { const char* file; const char* expect; } parts[] = {{"HA011", "Bee/Hornet"}, {"BG007", "Background"}, {"KO002", "Cricket"}, {"OT009", "!insect"}, {"AO004", "Tree cricket"}};
+  g_audioData.clear(); std::vector<uint32_t> bounds;
+  for (auto& p : parts) { auto v = loadWav4((std::string(D) + p.file + ".WAV").c_str()); g_audioData.insert(g_audioData.end(), v.begin(), v.end()); bounds.push_back(g_audioData.size() / 4 / 48); }
+  healthy(); uiLang = LANG_JA; showHome();
+  soundShutdown(); soundArmed = false; soundRetryAt = 0; soundFails = 0; insectReset(); insectLogged = -2; heardN = 0; heardLast = -1;
+  telemetryReady = true;
+  g_spiTiming = true; g_readGapMax = 0; g_lastRead = 0; g_backlogMax = 0;
+  const uint32_t ov0 = soundOverflows; int partIdx = 0; std::string seenAt[5]; bool seenNot[5] = {};
+  const uint32_t tEnd = g_millis + 5 * 19800 + 2000; uint64_t bytes0 = g_lcd.bytes; int fadeDumps = 0;
+  while (g_millis < tEnd) {
+    uint32_t before = g_millis; loop(); if (g_millis == before) g_millis += 2;
+    uint32_t ms = g_millis - g_audioT0;
+    while (partIdx < 4 && ms >= bounds[partIdx]) partIdx++;
+    if (insectLabel >= 0 && partIdx < 5 && seenAt[partIdx].empty() && ms > (partIdx ? bounds[partIdx - 1] : 0) + 12000) {
+      seenAt[partIdx] = insectNames[insectLabel]; seenNot[partIdx] = !insectIsInsect(insectLabel);
+      if (fadeDumps++ < 1) dump("t_sound_live.ppm");
+    }
+  }
+  g_spiTiming = false;
+  int ok = 0;
+  for (int k = 0; k < 5; k++) { bool good = !strcmp(parts[k].expect, "!insect") ? !seenAt[k].empty() && seenNot[k] : seenAt[k] == parts[k].expect; ok += good; }
+  check("5 real recordings classified right while the screen animates", ok == 5, fmt("%d/5", ok));
+  check("mic never overflowed during animations (8 MHz)", soundOverflows == ov0 && g_backlogMax < g_audioFifo,
+        fmt("longest gap between mic reads %u ms, largest backlog %u KB of a %u KB FIFO", g_readGapMax, g_backlogMax / 1024, g_audioFifo / 1024));
+  printf("   screen bytes during the run: %llu\n", (unsigned long long)(g_lcd.bytes - bytes0));
+  std::string list; for (int k = 0; k < heardN; ++k) list += std::string(heard[k].time) + " " + insectNames[heard[k].label] + "; ";
+  check("recent list filled from what was shown", heardN >= 3, list);
+  // same sound again within a minute is not repeated
+  int n0 = heardN; int8_t top = heard[0].label; insectLabel = top; heardUpdate();
+  check("same sound within a minute is not repeated", heardN == n0 && heard[0].label == top);
+  dump("t_sound_after.ppm");
+  g_audioData.clear(); soundShutdown(); soundArmed = false; insectLabel = -1;
+}
+
+static void testNameFits() {
+  int bad = 0, n = 0;
+  for (int lang = 0; lang < 2; ++lang) {
+    uiLang = lang ? LANG_JA : LANG_EN;
+    soundRunning = true; soundArmed = true; soundLastData = millis();
+    for (int k = 0; k <= IM_NCLASS; ++k) {          // every class, then the mosquito test label
+      insectLabel = k < IM_NCLASS ? k : 0; insectMaybeN = 0; insectConf = 0.9f; buzzLabel = k == IM_NCLASS ? 1 : 0;
+      for (int j = 0; j < IM_NCLASS; ++j) insectAvg[j] = j == 0 ? 0.3f : 0.01f;
+      String name, sub; uint16_t c; int bar; soundNow(name, c, sub, bar); ++n;
+      int px = 48; if (!uiIsAscii(name.c_str())) { while (px > 20 && canvasTextWidth(name.c_str(), px) > NC_W - 32) px = px == 48 ? 32 : px == 32 ? 24 : 20; }
+      const int w = uiIsAscii(name.c_str()) ? bigTextWidth(name.c_str(), 48) : canvasTextWidth(name.c_str(), px);
+      if (w > NC_W - 32 && !(uiIsAscii(name.c_str()) && (int)name.length() * 18 <= NC_W - 32)) { bad++; printf("   name too wide: %s %d px\n", name.c_str(), w); }
+      if (uiIsAscii(sub.c_str()) ? (int)sub.length() * 12 > NC_W - 32 : canvasTextWidth(sub.c_str(), 20) > NC_W - 32) { bad++; printf("   sub too wide: %s\n", sub.c_str()); }
+    }
+    const uint8_t sets[3][3] = {{9, 15, 5}, {16, 15, 2}, {13, 14, 3}};
+    for (auto& st : sets) for (int m = 2; m <= 3; ++m) {
+      insectLabel = 0; insectMaybeN = m; buzzLabel = 0; for (int i = 0; i < m; ++i) insectMaybe[i] = st[i];
+      String name, sub; uint16_t c; int bar; soundNow(name, c, sub, bar); ++n;
+      if (canvasTextWidth(name.c_str(), 20) > NC_W - 32) { bad++; printf("   maybe too wide: %s\n", name.c_str()); }
+      if (std::string(name.c_str()).find(TR("/", "・")) == std::string::npos) { bad++; printf("   maybe list lost its 2nd name: %s\n", name.c_str()); }
+    }
+  }
+  check("every result and maybe-list fits the name card (both languages)", bad == 0, fmt("%d checked", n));
+  insectMaybeN = 0; buzzLabel = 0; soundRunning = false; soundArmed = false; insectLabel = -1; uiLang = LANG_JA;
+}
+#endif   // HAS_SOUND
+
+static void testSpeed() {
+  check("screen speed defaults to 8 MHz", loadTftMHz() == 8);
+  healthy(); showHome();
+  // hold the title 1.7 s, then: start tap, clean at 8 / 12 / 16 MHz, garbled at 20 MHz
+  const uint32_t t0 = g_millis + 20;
+  g_taps = {{t0, 40, 18, 1700}, {t0 + 2300, 240, 160, 80}, {t0 + 3300, 100, 260, 80},
+            {t0 + 4500, 100, 260, 80}, {t0 + 5700, 100, 260, 80}, {t0 + 6900, 380, 260, 80}};
+  g_touchScript = scriptTouch;
+  while (g_millis < t0 + 14000) { g_millis += 10; updateTouch(); }
+  g_touchScript = nullptr;
+  check("long press -> speed test chose 16 MHz and saved it", tftMHz == 16 && loadTftMHz() == 16, fmt("chose %u, EEPROM %u", tftMHz, loadTftMHz()));
+  check("back on the home screen after the test", currentScreen == SCREEN_HOME);
+  // a short tap on the title does not start it
+  const uint8_t before = tftMHz; const uint32_t t1 = g_millis + 20;
+  g_taps = {{t1, 40, 18, 300}}; g_touchScript = scriptTouch;
+  while (g_millis < t1 + 2500) { g_millis += 10; updateTouch(); }
+  g_touchScript = nullptr;
+  check("short tap on the title does nothing", tftMHz == before && currentScreen == SCREEN_HOME);
+  // power-up with a finger on the screen -> back to 8 MHz (same code as setup())
+  g_touch = true; rawFor(240, 160);
+  if (tftMHz != 8 && ts.touched()) { tftMHz = 8; saveTftMHz(8); tft.setSpeed(8000000UL); }
+  g_touch = false;
+  check("finger on screen at power-up resets to 8 MHz", loadTftMHz() == 8);
+  const int w0 = EEPROM.writes; saveTftMHz(8);
+  check("saving the same speed does not rewrite EEPROM", EEPROM.writes == w0);
+  showHome();
+}
+
+int main() {
+  for (int i = 0; i < 64; i++) g_pin[i] = 1;
+  g_millis = 1000;
+  printf("ROLE: %s\n", HAS_SOUND ? "SOUND board" : "SENSOR board");
+#if HAS_SENSORS
+  g_scdMeasuring = true; g_scdStartedAt = 0;
+#endif
+  g_bleFailNext = 2;
+  setup();
+  check("boots to the home screen in Japanese", currentScreen == SCREEN_HOME && uiLang == LANG_JA);
+  check("boot: no LCD protocol errors", lcdErrors() == 0);
+  { healthy(); uint32_t t0 = g_millis;
+    for (int i = 0; i < 1500 && !telemetryReady; i++) { g_millis += 20; loop(); }
+    check("Bluetooth up after 2 boot timeouts", telemetryReady, fmt("after %u ms, %d attempts", g_millis - t0, telemetryAttempts));
+    check("BT never started while SCD40 measured", g_bleBeganWhileScdMeasuring == 0); }
+  { int x, y; g_touch = true; g_touchPoint.x = 8191; g_touchPoint.y = 8191; g_touchPoint.z = 500;
+    bool ghost = readTouch(x, y); g_touchPoint.x = 2000; g_touchPoint.y = 1800; bool real = readTouch(x, y); g_touch = false;
+    check("touch: ghost ignored, real tap accepted", !ghost && real); }
+  { healthy(); snapshotBluetooth();
+    bool len = true; for (int r = 0; r < telemetryRowCount; r++) if (strlen(telemetryLines[r]) > 20) len = false;
+    check("Bluetooth lines <= 20 bytes, role line, audio= last", len && !strcmp(telemetryLines[1], HAS_SOUND ? "role=sound\n" : "role=sensor\n") &&
+          !strncmp(telemetryLines[telemetryRowCount - 1], "audio=", 6)); }
+
+#if HAS_SENSORS
+  healthy();
+  for (int i = 0; i < 60; i++) { g_millis += 5000; scdLastData = millis(); readings.co2 = (uint16_t)(700 + 250 * sin(i / 9.0)); readings.tempC = 24 + 2 * sin(i / 14.0); readings.humidity = 40 + 8 * cos(i / 11.0); readings.soilPct = 60 - i * 0.2f; recordSample(); }
+  testScd();
+  testSensorTexts();
+  testCountUp();
+  testPageTimes();
+  // every screen in both languages
+  for (int lang = 0; lang < 2; ++lang) {
+    uiLang = lang ? LANG_JA : LANG_EN; healthy();
+    showHome(); dump(lang ? "t_home_ja.ppm" : "t_home_en.ppm");
+    for (int i = 0; i < SENSOR_COUNT; ++i) { showDetail((SensorId)i); if (i == 3) dump(lang ? "t_detail_co2_ja.ppm" : "t_detail_co2_en.ppm"); }
+    scdState = SCD_ABSENT; readings.scdHasData = false; sdReady = false; rtcUsingBoard = true; showHome(); dump(lang ? "t_home_bad_ja.ppm" : "t_home_bad_en.ppm");
+    healthy(); for (int c : {650, 1000, 1500, 2600}) { readings.co2 = c; showHome(); }
+  }
+  // taps
+  uiLang = LANG_JA; healthy(); showHome();
+  { int x, y; cardRect(SENSOR_HUM, x, y); handleTap(x + 50, y + 50); check("tap humidity card -> detail", currentScreen == SCREEN_DETAIL && detailSensor == SENSOR_HUM); }
+  handleTap(30, 20); check("tap BACK -> home", currentScreen == SCREEN_HOME);
+  handleTap(TB_LANG_X + 10, 20); check("tap language pill -> English", uiLang == LANG_EN && currentScreen == SCREEN_HOME);
+  handleTap(TB_LANG_X + 10, 20); check("tap again -> Japanese", uiLang == LANG_JA);
+  handleTap(240, 295); check("tap bottom message -> stays home", currentScreen == SCREEN_HOME);
+  // log pulse
+  uiLogPulseAt = millis(); uint16_t c0 = tbIconDrawn[1]; updateTopBar(); uint16_t c1 = tbIconDrawn[1];
+  for (int i = 0; i < 50; ++i) { g_millis += 25; updateTopBar(); }
+  check("SD icon pulses on a log write, then returns to green", c1 != c0 && tbIconDrawn[1] == COL_OK && uiLogPulseAt == 0);
+#else
+  testNameFits();
+  testInsectLive();
+  for (int lang = 0; lang < 2; ++lang) {
+    uiLang = lang ? LANG_JA : LANG_EN; healthy();
+    soundArmed = false; soundRunning = false; insectLabel = -1; showHome(); dump(lang ? "t_shome_boot_ja.ppm" : "t_shome_boot_en.ppm");
+    soundArmed = true; soundRunning = true; soundLastData = millis(); insectLabel = 1; insectConf = 0.87f; showHome();
+    for (int f = 0; f < 30; f++) { g_millis += 30; soundLastData = millis(); soundHomeTick(); }
+    dump(lang ? "t_shome_ja.ppm" : "t_shome_en.ppm");
+    showSound(); dump(lang ? "t_sound_ja.ppm" : "t_sound_en.ppm");
+    const char* st[] = {"WAV finalize failed", "PARTIAL: BG004.WAV", "Saved: BG004.WAV", "Audio begin error -3", "Mic mode error 2",
+      "Listening to four analog mics", "No audio frames: tap RETRY", "Starting microphone...", "No SD: insert card and reset", "Recording: SP012.WAV"};
+    for (const char* s : st) { soundStatus = s; drawSoundLive(true); }
+    handleTap(30, 20);
+  }
+  uiLang = LANG_JA; healthy(); showHome();
+  handleTap(RB_X + 60, RB_Y + 20); check("tap record button -> recorder screen", currentScreen == SCREEN_SOUND);
+  handleTap(30, 20); check("tap BACK -> home", currentScreen == SCREEN_HOME);
+  // mic bars glide: fast up, slow down
+  soundArmed = true; soundRunning = true; soundLastData = millis(); showHome();
+  soundDb[0] = -10; int up = 0; for (int f = 0; f < 3; ++f) { g_millis += 30; soundLastData = millis(); drawMics(false); } up = micDrawnH[0];
+  soundDb[0] = -90; for (int f = 0; f < 3; ++f) { g_millis += 30; soundLastData = millis(); drawMics(false); } int down = micDrawnH[0];
+  check("mic bar rises fast and falls slowly", up >= 28 && down > 8, fmt("after 90 ms up: %d px, then 90 ms down: %d px", up, down));
+  soundRunning = false; soundArmed = false;
+#endif
+  testSpeed();
+  check("no LCD protocol errors on any screen", lcdErrors() == 0);
+  check("no missing Japanese characters", g_missing == 0, fmt("%d", g_missing));
+  check("no text too wide", g_overflow == 0, fmt("%d", g_overflow));
+  printf("RESULT: %d failed\n", fails);
+  return fails ? 1 : 0;
+}

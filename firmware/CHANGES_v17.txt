@@ -1,0 +1,25 @@
+v17 changes (from v16)
+- Design A ("soft cards") on both boards: new home screens, top bar with EN/JP button,
+  clock / SD / Bluetooth icons and date, restyled detail, recorder and boot screens.
+- Sensor board: status pill per value (soil 30 % / 70 % limits added), trend line per
+  card, a plain-words "what to do" line at the bottom.
+- Sound board: big name card with confidence bar, "最近聞こえた音" list (last 3, with
+  time; the same sound within a minute is not repeated), mic card, record button.
+- Animations: values count up/down, tap outline, pill / message fades, SD pulse on
+  every log write, gliding confidence and mic bars, name fade, list slide-in.
+  Each frame redraws only a small area (19-63 KB), drawn off-screen first.
+- Screen speed self-test (hold the home title 1.5 s); speed saved in EEPROM; hold the
+  screen at power-up to return to 8 MHz.
+- Fixes found while building: the 48 px font generator wrote each character once per
+  use (29 KB -> 15 KB); the English titles, date and one message were too wide.
+
+Tested (simulator, with real SPI transfer time at 8 MHz):
+- Sensor board 40/40 checks: count-up lands exactly on the new value at about 20 frames/s
+  (8 MHz), tap outline within 6 ms, whole page 460 ms (230 ms at 16 MHz), nothing is
+  redrawn when nothing changed, SCD40 glitches/loss/recovery, every text fits in JP+EN.
+- Sound board 23/23 checks: 5/5 real recordings classified correctly while the screen
+  animates, with the AI's own 138 ms per run also charged: mic backlog peaked at 51 KB
+  of the 160 KB buffer (no overflow), recent list, name fits for all 23 sounds and the
+  maybe-lists, mosquito label still only on the 3 real mosquito recordings out of 65.
+- Speed test with scripted taps: chose and saved 16 MHz; reset to 8 MHz works.
+Not tested on real hardware yet: actual frame rate, the speed test on your wiring, RAM.

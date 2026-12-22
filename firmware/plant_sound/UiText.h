@@ -74,7 +74,8 @@ static const JPGlyph* uiGlyph(const JPFont& f, uint16_t code) {
 static const JPGlyph* uiFindGlyph(const JPFont& f, uint16_t code, const JPFont*& src) {
   src = &f;
   const JPGlyph* g = uiGlyph(f, code);
-  if (!g && &f == &JP32) { src = &JP24; g = uiGlyph(JP24, code); }
+  if (!g && &f == &JP48) { src = &JP32; g = uiGlyph(JP32, code); }
+  if (!g && (&f == &JP32 || src == &JP32)) { src = &JP24; g = uiGlyph(JP24, code); }
   if (!g && &f != &JP20) { src = &JP20; g = uiGlyph(JP20, code); }
   return g;
 }
@@ -122,7 +123,7 @@ static void uiDrawGlyphs(Adafruit_GFX& g, int x, int y, const char* s, const JPF
   }
 }
 
-static GFXcanvas16 uiCanvas(SCREEN_W, 32);   // scratch row for Japanese text (30 KB)
+static GFXcanvas16 uiCanvas(SCREEN_W, 48);   // scratch region: Japanese text and every animation frame (45 KB)
 
 // Draw text at (x, y) = top of the text box. Returns the width drawn.
 // Japanese text gets an opaque background (bg); ASCII is drawn as before.

@@ -3,6 +3,8 @@
 #include "InsectAI.h"
 // Set to 1 to test four microphones with classifier processing paused.
 #define SOUND_DIAGNOSTIC_ONLY 0
+static void drawBackPill(uint16_t fill);   // DesignA.h
+extern uint32_t uiLogPulseAt;
 #if defined(ARDUINO_ARCH_SPRESENSE)
 #include <malloc.h>
 #endif
@@ -387,6 +389,7 @@ static void insectLogLine() {
     n += snprintf(line + n, sizeof(line) - n, ",%d", (int)(insectAvg[k] * 100 + 0.5f));
   f.println(line);
   f.close();
+  uiLogPulseAt = millis();   // the SD icon pulses
 }
 // Every 10 s on Serial: how hard the classifier works and whether the mic kept up.
 static void soundHealthReport() {
@@ -502,13 +505,13 @@ static int soundMeterHeight[SOUND_CHANNELS];
 static uint16_t soundMeterColor[SOUND_CHANNELS];
 
 static void soundTextRow(int slot, int w, const String& text, int x, int y,
-                         uint8_t size, uint16_t color, bool force) {
+                         uint8_t size, uint16_t color, bool force, uint16_t bg = COL_BG) {
   if (!force && soundRows[slot] == text) return;
   soundRows[slot] = text;
   GFXcanvas16& canvas = uiCanvas;
   const int h = SOUND_ROW_H;
   size = uiFitSize(text.c_str(), size, w);          // long lines step down a size
-  canvas.fillRect(0, 0, w, h, COL_BG);
+  canvas.fillRect(0, 0, w, h, bg);
   if (uiIsAscii(text.c_str())) {
     canvas.setTextWrap(false);
     canvas.setTextSize(size);
@@ -543,14 +546,15 @@ static void drawSoundLive(bool force) {
         (int32_t)(soundClipUntil[ch] - now) > 0;
     const uint16_t color = clipped ? COL_BAD : micColors[ch];
     if (force) {
-      tft.drawRect(x - 2, SOUND_BAR_TOP - 2, SOUND_BAR_W + 4, SOUND_BAR_H + 4, micColors[ch]);
+      tft.fillRoundRect(x - 6, SOUND_BAR_TOP - 6, SOUND_BAR_W + 12, SOUND_BAR_H + 12, 10, COL_CARD);
+      tft.fillRect(x, SOUND_BAR_TOP, SOUND_BAR_W, SOUND_BAR_H, COL_GRID);
       drawCentered(micNames[ch], center, SOUND_NAME_Y, 3, micColors[ch]);
       soundMeterHeight[ch] = 0;
       soundMeterColor[ch] = color;
     }
     const int previous = soundMeterHeight[ch];
     if (height < previous)
-      tft.fillRect(x, barBottom - previous, SOUND_BAR_W, previous - height, COL_BG);
+      tft.fillRect(x, barBottom - previous, SOUND_BAR_W, previous - height, COL_GRID);
     if (color != soundMeterColor[ch]) {
       if (height) tft.fillRect(x, barBottom - height, SOUND_BAR_W, height, color);
     } else if (height > previous) {
@@ -565,8 +569,8 @@ static void drawSoundLive(bool force) {
     label += String("  ") + String(soundBytes / SOUND_BYTES_PER_SECOND) + TR("/20s", "/20秒");
   soundTextRow(3, SOUND_ROW_WIDE_W, label, 8, SOUND_LABEL_Y, 3, COL_CYAN, force);
   if (force) {
-    tft.drawRect(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, COL_CYAN);
-    tft.drawRect(SOUND_BTN_RIGHT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, COL_MAGENTA);
+    tft.fillRoundRect(SOUND_BTN_LEFT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_CARD);
+    tft.fillRoundRect(SOUND_BTN_RIGHT_X, SOUND_BTN_Y, SOUND_BTN_W, SOUND_BTN_H, 23, COL_CYAN);
   }
   const String left = soundRecording ? TR("LABEL LOCKED", "ラベル固定") : TR("NEXT LABEL", "次のラベル");
   const String right = soundRecording ? TR("STOP / SAVE", "停止 / 保存")
@@ -574,9 +578,9 @@ static void drawSoundLive(bool force) {
                                      : TR("RECORD 20s", "20秒録音");
   const int textY = SOUND_BTN_Y + (SOUND_BTN_H - SOUND_ROW_H) / 2;
   soundTextRow(4, SOUND_ROW_BTN_W, left, SOUND_BTN_LEFT_X + 8, textY, 3,
-               soundRecording ? COL_LABEL : COL_CYAN, force);
+               soundRecording ? COL_LABEL : COL_TEXT, force, COL_CARD);
   soundTextRow(5, SOUND_ROW_BTN_W, right, SOUND_BTN_RIGHT_X + 8, textY, 3,
-               soundRecording ? COL_BAD : COL_MAGENTA, force);
+               soundRecording ? COL_REC : COL_DARK, force, COL_CYAN);
   String insect; uint16_t insectColor;
   insectText(insect, insectColor, true, SOUND_ROW_WIDE_W);
   soundTextRow(6, SOUND_ROW_WIDE_W, insect, 8, SOUND_HINT_Y, 3, insectColor, force);
@@ -585,12 +589,9 @@ static void drawSoundLive(bool force) {
 static void drawSoundScreen() {
   tft.beginPage();
   tft.fillScreen(COL_BG);
-  tft.drawRect(BACK_X, BACK_Y, BACK_W, BACK_H, COL_CYAN);
-  drawHudCorners(BACK_X, BACK_Y, BACK_W, BACK_H, COL_CYAN, 7);
-  drawCentered(TR("BACK", "戻る"), BACK_X + BACK_W / 2, BACK_Y + 4, 3, COL_CYAN);
-  uiTextFit(TR("SOUND", "音声 / 録音"), (BACK_X + BACK_W + 6 + GLOBE_X0 - 6) / 2, 8, 3, COL_CYAN,
-            ALIGN_CENTER, GLOBE_X0 - 6 - (BACK_X + BACK_W + 6));
-  drawGlobe();
+  drawBackPill(COL_CARD);
+  uiTextFit(TR("Mics / recorder", "マイク・録音"), (BACK_X + BACK_W + 6 + 310) / 2, 8, 3, COL_TEXT,
+            ALIGN_CENTER, 310 - (BACK_X + BACK_W + 6));
   drawClock(true);
   drawHudRules();
   drawSoundLive(true);

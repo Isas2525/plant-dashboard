@@ -77,6 +77,9 @@ class TFT_ILI9488 : public Adafruit_GFX {
   TFT_ILI9488(int8_t cs, int8_t dc, int8_t rst)
       : Adafruit_GFX(NATIVE_W, NATIVE_H), _cs(cs), _dc(dc), _rst(rst) {}
 
+  // Change the SPI clock at run time (screen-speed self-test).
+  void setSpeed(uint32_t spiHz) { _settings = SPISettings(spiHz, MSBFIRST, SPI_MODE3); }
+
   void begin(uint32_t spiHz) {
     _settings = SPISettings(spiHz, MSBFIRST, SPI_MODE3);
     pinMode(_cs, OUTPUT);
