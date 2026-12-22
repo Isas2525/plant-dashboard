@@ -1,0 +1,25 @@
+v16 changes (from v15)
+- Split into two boards: SOUND (mics, insect AI, mosquito/housefly detector, RX8130, screen,
+  sounds5.csv) and SENSOR (SCD40, soil, RX8130, screen, log.csv). One shared code base;
+  BoardRole.h picks the board.
+- Each board has its own Bluetooth name (PLANT-SOUND / PLANT-SENSOR) and address. With the old
+  fixed address both boards would have looked like the same device to the phone.
+- Each board sends only its own values, plus a role= line so the phone keeps them apart.
+- New sound-board home screen: big result, confidence or "likely insects" line, 4 mic bars,
+  SD / MIC / CLOCK / PHONE chips, bottom bar opens the mic / recorder screen.
+- Sensor-board home: the bottom bar now shows an air-quality summary (same CO2 limits as the
+  CO2 screen) instead of the insect result.
+- Fix: "Mosquito? (test)" no longer flashes for ~0.4 s while a bee/hornet is heard (found on
+  3 of 16 hornet recordings during testing).
+- Sound board no longer stops/starts an SCD40 around Bluetooth start-up (it has none).
+- App 1.4: connects to both boards at once, one decoder per board, separate SD / clock /
+  Bluetooth tiles per board, CSV export has both boards' columns. Still reads the old
+  one-board firmware.
+
+Tested (simulator, both boards): boot, every screen in JP and EN with no missing characters
+or text too wide, Bluetooth retries (6 attempts, never while the mic runs), SCD40 glitches /
+loss / recovery (sensor board), 5/5 real recordings classified correctly through the sound
+board sketch, mic restart keeps its calibration, mosquito label only on the 3 real mosquito
+recordings out of 65, Bluetooth lines <= 20 bytes. App: 27 checks in headless Chrome with
+two simulated boards; Java compiled against stand-in Android classes (build it in Android
+Studio to confirm).

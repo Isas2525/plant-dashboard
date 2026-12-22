@@ -16,7 +16,8 @@
     const p=el('insectPill');p.textContent=pill;p.className='pill'+(cls?' '+cls:'');
   }
   globalThis.addEventListener('spresense-sample',e=>{
-    const s=e.detail;last=Date.now();
+    const s=e.detail;if(s.role==='sensor')return;   // the sensor board has no mics
+    last=Date.now();
     if(!('insect' in s)){show('Insect identification','This board firmware has no classifier yet.','Not active');return;}
     if(s.insect==='off'){show('Microphone off','The board is not listening right now.','Off');return;}
     if(s.insect==='wait'||s.insect===null){show('Listening…','The first result appears about 1 second after the mic starts.','Starting');return;}
@@ -29,5 +30,5 @@
     else if(!insects.has(s.insect))show(`${en} (${ja})${pct}`,'Not an insect: the classifier recognised this sound so it is not mistaken for one.','Other sound');
     else show(`${en} (${ja})${pct}`,'Heard by the on-board classifier (about the last 2 seconds of sound).','Detected',s.insect==='HA'?'alert':'found');
   });
-  setInterval(()=>{if(last&&Date.now()-last>10000){show('No recent data','Waiting for the board…','Stale');last=0;}},2000);
+  setInterval(()=>{if(last&&Date.now()-last>10000){show('No recent data','Waiting for the sound board…','Stale');last=0;}},2000);
 })();

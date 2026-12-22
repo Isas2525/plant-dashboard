@@ -5,7 +5,7 @@ on-board insect recognition: one name when the board is sure, or a 「…かも�
 packed inside an Android app. Bluetooth is handled natively, so it needs no website
 and no internet once it's installed.
 
-- Board: `SPR-PERIPHERAL`, service `0x3802`, notify characteristic `0x4A02`
+- Boards: `PLANT-SENSOR` (soil, SCD40) and `PLANT-SOUND` (mics, insect AI), each its own link; service `0x3802`, notify characteristic `0x4A02`. The old one-board firmware (`SPR-PERIPHERAL`) still connects on the sound link.
 - Phones: Android 7.0 and newer
 - Exports: `Downloads/PlantMonitor/` (Android 10+)
 
@@ -19,7 +19,7 @@ and no internet once it's installed.
    allow the debugging prompt.
 3. **Run:** pick your phone in the device list at the top and press the green **Run ▶** button.
    The app installs and opens as "Plant Monitor".
-4. **Connect:** close nRF Connect, tap **Connect device**, allow **Nearby devices**
+4. **Connect:** close nRF Connect, tap **Connect devices** (the app finds both boards), allow **Nearby devices**
    (Android 12+) or **Location** (Android 11 and older; Location must also be switched on).
 
 ## If something goes wrong

@@ -20,15 +20,14 @@ import android.content.Context;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelUuid;
 import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
 
 /**
- * Finds the Spresense (SPR-PERIPHERAL), connects, and turns on notifications for
+ * Finds one Spresense board by its Bluetooth name (PLANT-SOUND or PLANT-SENSOR;
+ * the app runs one BleManager per board), connects, and turns on notifications for
  * characteristic 0x4A02 in service 0x3802 (BluetoothMonitor.h). Every notification
  * is one "key=value\n" text line; it is handed to the listener unchanged and the
  * dashboard's protocol.js puts the lines back together into readings.
@@ -49,7 +48,8 @@ final class BleManager {
         void onRssi(int rssi);
     }
 
-    static final String DEVICE_NAME = "SPR-PERIPHERAL";
+    /** Name used by the older single-board firmware; the sound manager also accepts it. */
+    static final String LEGACY_NAME = "SPR-PERIPHERAL";
     static final UUID SERVICE_UUID = UUID.fromString("00003802-0000-1000-8000-00805f9b34fb");
     static final UUID CHAR_UUID = UUID.fromString("00004a02-0000-1000-8000-00805f9b34fb");
     static final UUID CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
@@ -62,6 +62,8 @@ final class BleManager {
 
     private final Context context;
     private final Listener listener;
+    private final String deviceName;   // the one board this manager looks for
+    private final boolean acceptLegacy;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final BluetoothAdapter adapter;
 
@@ -73,9 +75,11 @@ final class BleManager {
     private boolean ready;              // notifications are on
     private int gattRetries;
 
-    BleManager(Context context, Listener listener) {
+    BleManager(Context context, Listener listener, String deviceName, boolean acceptLegacy) {
         this.context = context.getApplicationContext();
         this.listener = listener;
+        this.deviceName = deviceName;
+        this.acceptLegacy = acceptLegacy;
         BluetoothManager bm = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
         adapter = bm != null ? bm.getAdapter() : null;
     }
@@ -97,7 +101,7 @@ final class BleManager {
         gattRetries = 0;
         scanner = adapter.getBluetoothLeScanner();
         if (scanner == null) {
-            status("error", "Bluetooth is off. Turn it on and tap Connect device.", null);
+            status("error", "Bluetooth is off. Turn it on and tap Connect devices.", null);
             return;
         }
         ScanSettings settings = new ScanSettings.Builder()
@@ -136,8 +140,8 @@ final class BleManager {
         public void run() {
             if (!scanning) return;
             stopScan();
-            status("error", DEVICE_NAME + " was not found. Check the board is on, close nRF Connect "
-                    + "(the board accepts only one connection), then tap Connect device again.", null);
+            status("error", deviceName + " was not found. Check the board is on, close nRF Connect "
+                    + "(each board accepts only one connection), then tap Connect devices again.", null);
         }
     };
 
@@ -165,20 +169,13 @@ final class BleManager {
         }
     };
 
-    private static boolean isOurBoard(ScanResult r) {
+    /** Both boards use the same service, so only the name tells them apart. */
+    private boolean isOurBoard(ScanResult r) {
         ScanRecord rec = r.getScanRecord();
         String name = rec != null ? rec.getDeviceName() : null;
         if (name == null) name = r.getDevice().getName();
-        if (DEVICE_NAME.equals(name)) return true;
-        if (rec != null) {
-            List<ParcelUuid> uuids = rec.getServiceUuids();
-            if (uuids != null) {
-                for (ParcelUuid u : uuids) {
-                    if (SERVICE_UUID.equals(u.getUuid())) return true;
-                }
-            }
-        }
-        return false;
+        if (name == null) return false;
+        return deviceName.equals(name) || (acceptLegacy && LEGACY_NAME.equals(name));
     }
 
     private void stopScan() {
@@ -394,7 +391,7 @@ final class BleManager {
 
     private String deviceName() {
         String n = device != null ? device.getName() : null;
-        return n != null ? n : DEVICE_NAME;
+        return n != null ? n : deviceName;
     }
 
     private void status(final String state, final String message, final String name) {

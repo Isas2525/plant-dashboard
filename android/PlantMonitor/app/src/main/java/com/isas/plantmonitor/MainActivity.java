@@ -30,12 +30,16 @@ import org.json.JSONObject;
  * WebView and connects it to the Spresense through native Bluetooth, because
  * Android's WebView has no Web Bluetooth. Everything runs offline.
  *
- * Page -> app : window.AndroidBle.connect() / reconnect() / disconnect() / saveCsv(name, text)
- * App -> page : window.__nativeBle({type:"status", state, message?, name?})
- *               window.__nativeBle({type:"data", text})
- *               window.__nativeBle({type:"rssi", value})   signal strength, every ~2 s
+ * There are two boards, each with its own Bluetooth module: PLANT-SENSOR (soil,
+ * SCD40) and PLANT-SOUND (mics, insect AI). The app keeps one link to each.
+ *
+ * Page -> app : window.AndroidBle.connect() / reconnectBoard(board) / disconnect() / saveCsv(name, text)
+ * App -> page : window.__nativeBle({type:"status", board, state, message?, name?})
+ *               window.__nativeBle({type:"data", board, text})
+ *               window.__nativeBle({type:"rssi", board, value})   signal strength, every ~2 s
+ *   board is "sensor" or "sound" ("all" for permission / Bluetooth-off messages).
  */
-public class MainActivity extends Activity implements BleManager.Listener {
+public class MainActivity extends Activity {
 
     private static final String TAG = "PlantMonitor";
     private static final String START_URL = "file:///android_asset/index.html";
@@ -43,16 +47,64 @@ public class MainActivity extends Activity implements BleManager.Listener {
     private static final int REQ_ENABLE_BT = 2;
 
     private WebView web;
-    private BleManager ble;
+    private BleManager bleSensor, bleSound;
+    private boolean sensorConnected, soundConnected;
     private boolean pendingConnect;
+
+    /** Forwards one board's Bluetooth events to the page, tagged with the board. */
+    private final class BoardLink implements BleManager.Listener {
+        final String board;
+        BoardLink(String board) { this.board = board; }
+
+        @Override
+        public void onStatus(String state, String message, String name) {
+            if ("sensor".equals(board)) sensorConnected = "connected".equals(state);
+            else soundConnected = "connected".equals(state);
+            setKeepScreenOn(sensorConnected || soundConnected);
+            sendStatus(board, state, message, name);
+        }
+
+        @Override
+        public void onData(String text) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("type", "data");
+                o.put("board", board);
+                o.put("text", text);
+            } catch (JSONException e) {
+                Log.w(TAG, "data json", e);
+                return;
+            }
+            sendToPage(o);
+        }
+
+        @Override
+        public void onRssi(int rssi) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("type", "rssi");
+                o.put("board", board);
+                o.put("value", rssi);
+            } catch (JSONException e) {
+                return;
+            }
+            sendToPage(o);
+        }
+    }
+
+    private void disconnectAll() {
+        bleSensor.disconnect();
+        bleSound.disconnect();
+        sensorConnected = soundConnected = false;
+    }
 
     private final BroadcastReceiver bluetoothState = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             int s = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
             if (s == BluetoothAdapter.STATE_OFF) {
-                ble.disconnect();
-                onStatus("error", "Bluetooth was turned off. Turn it on and tap Connect device.", null);
+                disconnectAll();
+                sendStatus("all", "error", "Bluetooth was turned off. Turn it on and tap Connect devices.", null);
             }
         }
     };
@@ -92,7 +144,8 @@ public class MainActivity extends Activity implements BleManager.Listener {
             }
         });
 
-        ble = new BleManager(this, this);
+        bleSensor = new BleManager(this, new BoardLink("sensor"), "PLANT-SENSOR", false);
+        bleSound = new BleManager(this, new BoardLink("sound"), "PLANT-SOUND", true);   // also finds the old one-board firmware
         web.addJavascriptInterface(new Bridge(), "AndroidBle");
         web.loadUrl(START_URL);
 
@@ -102,7 +155,7 @@ public class MainActivity extends Activity implements BleManager.Listener {
     @Override
     protected void onDestroy() {
         unregisterReceiver(bluetoothState);
-        ble.disconnect();
+        disconnectAll();
         web.destroy();
         super.onDestroy();
     }
@@ -121,16 +174,18 @@ public class MainActivity extends Activity implements BleManager.Listener {
             });
         }
 
+        /** board: "sensor" or "sound". */
         @JavascriptInterface
-        public void reconnect() {
+        public void reconnectBoard(final String board) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (!hasPermissions() || !ble.isEnabled()) {
-                        onStatus("error", "Bluetooth is off or its permission was removed. Tap Connect device.", null);
+                    if (!hasPermissions() || !bleSound.isEnabled()) {
+                        sendStatus("all", "error", "Bluetooth is off or its permission was removed. Tap Connect devices.", null);
                         return;
                     }
-                    ble.reconnect();
+                    if ("sensor".equals(board)) bleSensor.reconnect();
+                    else if ("sound".equals(board)) bleSound.reconnect();
                 }
             });
         }
@@ -140,7 +195,7 @@ public class MainActivity extends Activity implements BleManager.Listener {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    ble.disconnect();
+                    disconnectAll();
                     setKeepScreenOn(false);
                 }
             });
@@ -155,27 +210,28 @@ public class MainActivity extends Activity implements BleManager.Listener {
     // ------------------------------------------------------------------ connect flow
 
     private void startConnect() {
-        if (!ble.isSupported()) {
-            onStatus("error", "This phone has no Bluetooth Low Energy.", null);
+        if (!bleSound.isSupported()) {
+            sendStatus("all", "error", "This phone has no Bluetooth Low Energy.", null);
             return;
         }
         if (!hasPermissions()) {
             pendingConnect = true;
-            onStatus("permission", null, null);
+            sendStatus("all", "permission", null, null);
             requestPermissions(neededPermissions(), REQ_PERMISSIONS);
             return;
         }
-        if (!ble.isEnabled()) {
+        if (!bleSound.isEnabled()) {
             pendingConnect = true;
             startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_ENABLE_BT);
             return;
         }
         if (Build.VERSION.SDK_INT < 31 && !locationOn()) {
-            onStatus("error", "Turn on Location in quick settings. Android 11 and older need it to find "
+            sendStatus("all", "error", "Turn on Location in quick settings. Android 11 and older need it to find "
                     + "Bluetooth devices (the app does not use your location).", null);
             return;
         }
-        ble.scanAndConnect();
+        bleSensor.scanAndConnect();
+        bleSound.scanAndConnect();
     }
 
     private static String[] neededPermissions() {
@@ -209,8 +265,8 @@ public class MainActivity extends Activity implements BleManager.Listener {
         if (hasPermissions()) {
             if (wanted) startConnect();
         } else {
-            onStatus("error", "Bluetooth permission was denied. Open Settings › Apps › Plant Monitor › "
-                    + "Permissions, allow Nearby devices (or Location), then tap Connect device.", null);
+            sendStatus("all", "error", "Bluetooth permission was denied. Open Settings › Apps › Plant Monitor › "
+                    + "Permissions, allow Nearby devices (or Location), then tap Connect devices.", null);
         }
     }
 
@@ -220,52 +276,26 @@ public class MainActivity extends Activity implements BleManager.Listener {
         if (requestCode != REQ_ENABLE_BT) return;
         boolean wanted = pendingConnect;
         pendingConnect = false;
-        if (ble.isEnabled()) {
+        if (bleSound.isEnabled()) {
             if (wanted) startConnect();
         } else {
-            onStatus("error", "Bluetooth is off. Turn it on and tap Connect device.", null);
+            sendStatus("all", "error", "Bluetooth is off. Turn it on and tap Connect devices.", null);
         }
     }
 
     // ------------------------------------------------------------------ app -> page
 
-    @Override
-    public void onStatus(String state, String message, String name) {
-        if ("connected".equals(state)) setKeepScreenOn(true);
-        else if ("error".equals(state)) setKeepScreenOn(false);
+    private void sendStatus(String board, String state, String message, String name) {
+        if ("error".equals(state) && "all".equals(board)) setKeepScreenOn(false);
         JSONObject o = new JSONObject();
         try {
             o.put("type", "status");
+            o.put("board", board);
             o.put("state", state);
             if (message != null) o.put("message", message);
             if (name != null) o.put("name", name);
         } catch (JSONException e) {
             Log.w(TAG, "status json", e);
-            return;
-        }
-        sendToPage(o);
-    }
-
-    @Override
-    public void onData(String text) {
-        JSONObject o = new JSONObject();
-        try {
-            o.put("type", "data");
-            o.put("text", text);
-        } catch (JSONException e) {
-            Log.w(TAG, "data json", e);
-            return;
-        }
-        sendToPage(o);
-    }
-
-    @Override
-    public void onRssi(int rssi) {
-        JSONObject o = new JSONObject();
-        try {
-            o.put("type", "rssi");
-            o.put("value", rssi);
-        } catch (JSONException e) {
             return;
         }
         sendToPage(o);
