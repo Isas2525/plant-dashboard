@@ -436,11 +436,11 @@ static void testNoLeftovers() {
 static void testRecorder() {
   healthy(); soundArmed = true; uiLang = LANG_JA;
   check("recorder starts on the カメムシ tag", soundLabel == 4 && !strcmp(soundLabelsJa[soundLabel], "カメムシ"));
-  for (int want : {4, 5, 0}) {
+  for (int want : {4, 5, 6, 0}) {
     soundLabel = want; soundRunning = true; soundRecording = true; soundBytes = 0; snprintf(soundName, sizeof soundName, "%s%03d.WAV", soundPrefixes[want], 1);
     showSound(); if (want == 4) dump("t_rec_kame.ppm");
     const double sec = soundLimit() / (double)SOUND_BYTES_PER_SECOND;
-    check(want == 4 ? "カメムシ: 7 s, KAME001.WAV" : "other tag: 20 s", sec == (want == 4 ? 7 : 20) && (want != 4 || !strcmp(soundName, "KAME001.WAV")), fmt("%.0f s, %s", sec, soundName));
+    check(want == 4 ? "カメムシ: 7 s, KAME001.WAV" : want == 5 ? "ハエ: 10 s" : "other tag: 20 s", sec == (want == 4 ? 7 : want == 5 ? 10 : 20) && (want != 4 || !strcmp(soundName, "KAME001.WAV")), fmt("%.0f s, %s", sec, soundName));
   }
   soundRecording = false; soundLabel = 4; showSound(); dump("t_rec_kame.ppm"); soundRunning = soundArmed = false; soundBytes = 0; insectLabel = -1; showHome();
 }

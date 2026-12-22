@@ -1,0 +1,10 @@
+v23 (2026-12-22) - only the SOUND board needs this. App stays at 2.3.
+=====================================================================
+ハエ (fly) in the insect AI, trained with 2 clips from 2026-12-22 and 6 house fly
+recordings from Freesound. Checked in the board's own C++ code with room noise:
+  both new clips: ハエ (v22: nothing).  6 Freesound recordings: 4 well, 1 partly, 1 missed.
+  False ハエ: 0 of 175 other sounds, 0 of 90 real recordings from the board.
+  LIMIT: a test version that had not heard two of the recordings missed both of them.
+  Flies that sound different from the training clips may be missed. More recordings help.
+カメムシ: 35 of 35 clips, now also when almost as quiet as the room (v22: 32 of 35).
+RECORDER: new tag ハエ, stops after 10 s, files HAE001.WAV ...  (カメムシ 7 s, others 20 s)

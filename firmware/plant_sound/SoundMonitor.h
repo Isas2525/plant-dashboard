@@ -41,11 +41,11 @@ static int soundLabel = 4;               // starts on カメムシ (the recordin
 // Labels for collecting training data for the insect classifier. The file name
 // prefix is the label (KO003.WAV = 3rd cricket recording). "Other" is for sounds
 // the model must learn to ignore: talking, clapping, doors, wind...
-static const char* soundLabels[] = {"Background", "Cricket", "Tree cricket", "Bee/Hornet", "Stink bug", "Talking", "Other"};
-static const char* soundLabelsJa[] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "カメムシ", "人の声", "その他"};
-static const char* soundPrefixes[] = {"BG", "KO", "AO", "HA", "KAME", "HV", "OT"};   // KAME001.WAV...: new カメムシ set, apart from any old KM001.WAV
-// Recordings stop by themselves after this many seconds (カメムシ clips are ~5 s long).
-static const uint8_t soundSeconds[] = {20, 20, 20, 20, 7, 20, 20};
+static const char* soundLabels[] = {"Background", "Cricket", "Tree cricket", "Bee/Hornet", "Stink bug", "Fly", "Talking", "Other"};
+static const char* soundLabelsJa[] = {"背景音", "コオロギ", "アオマツムシ", "ハチ", "カメムシ", "ハエ", "人の声", "その他"};
+static const char* soundPrefixes[] = {"BG", "KO", "AO", "HA", "KAME", "HAE", "HV", "OT"};   // KAME001.WAV...: new カメムシ set, apart from any old KM001.WAV
+// Recordings stop by themselves after this many seconds (カメムシ clips are ~5 s long, ハエ up to 9 s).
+static const uint8_t soundSeconds[] = {20, 20, 20, 20, 7, 10, 20, 20};
 static uint32_t soundLimit() { return SOUND_BYTES_PER_SECOND * soundSeconds[soundLabel]; }
 static const int SOUND_LABEL_COUNT = sizeof(soundPrefixes) / sizeof(soundPrefixes[0]);
 static char soundName[20] = "";
