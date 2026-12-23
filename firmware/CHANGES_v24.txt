@@ -1,0 +1,12 @@
+v24 (2026-12-23) - BOTH boards need this. Use it with app 2.5.
+==============================================================
+CLOCK: the phone now sets the time on both boards.
+  Each board sends its clock to the app. When it is more than 3 s off, the app sends
+  the phone's date and time. It happens by itself a few seconds after connecting.
+  Before, the clock was only set to the moment the sketch was compiled.
+  Without a phone: a clock that is behind the upload is raised to the upload time.
+CLOCK ICON: amber until a phone has confirmed a time that came from the upload.
+BLUETOOTH: the BLE1507 library is now inside the sketch (PlantBle.h / .cpp, LGPL 2.1)
+  with one change: the app may send the time without pairing.
+BACKUP: without a CR2032 (or 3.3 V) on VBAT the clock stops when power is removed.
+  It is then wrong until the phone connects again.

@@ -25,7 +25,8 @@
   FOUT, RESET, and IRQ stay open. For the breadboard test, jumper VBAT
   (header pin 8) to 3.3V. A CR2032 replaces that jumper later; the charge
   circuit stays off. Until 0x32 answers, the corner shows the Spresense
-  clock, and that time resets when USB is unplugged.
+  clock, and that time resets when USB is unplugged. The phone app sets both
+  clocks when they are off by more than 3 s.
 
   Every 5 s the same sample is appended to log.csv on the extension board's
   microSD card. Each row carries the date and time from the corner clock
@@ -255,6 +256,8 @@ uint8_t rtcStuck = 0;
 uint8_t rtcVlfWaits = 0;
 bool rtcStallAnnounced = false;
 bool rtcStopCleared = false;
+bool rtcGuess = false;       // time came from the upload, no phone has confirmed it yet
+bool rtcAgeChecked = false;
 unsigned long rtcLastPoll = 0;
 unsigned long rtcLastProbe = 0;
 char clockDrawn[12] = "";
@@ -1499,7 +1502,8 @@ void updateScd40() {
 // coin cell is never charged. INIEN is set once so the cell can run the
 // clock after VDD drops. A clock with VLF clear and a sensible date is left
 // alone. VLF, or a date outside 2024-2099, is written once from the time
-// this sketch was compiled.
+// this sketch was compiled, and so is a clock that is behind that time.
+// The phone app then sets the exact time (applyPhoneClock).
 
 #define RX8130_SEC   0x10
 #define RX8130_EXT   0x1C
@@ -1607,40 +1611,25 @@ void printRtcStamp(int fullYear, uint8_t month, uint8_t day,
   Serial.print(ss);
 }
 
-bool rtcSetFromCompile() {
-  uint8_t hh = (uint8_t)((__TIME__[0] - '0') * 10 + (__TIME__[1] - '0'));
-  uint8_t mm = (uint8_t)((__TIME__[3] - '0') * 10 + (__TIME__[4] - '0'));
-  uint8_t ss = (uint8_t)((__TIME__[6] - '0') * 10 + (__TIME__[7] - '0'));
-  uint8_t day = __DATE__[4] == ' '
-                    ? (uint8_t)(__DATE__[5] - '0')
-                    : (uint8_t)((__DATE__[4] - '0') * 10 + (__DATE__[5] - '0'));
-  const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
-  uint8_t month = 1;
-  for (uint8_t i = 0; i < 12; i++) {
-    if (months[i * 3] == __DATE__[0] && months[i * 3 + 1] == __DATE__[1] &&
-        months[i * 3 + 2] == __DATE__[2]) {
-      month = (uint8_t)(i + 1);
-      break;
-    }
-  }
-  int fullYear = (__DATE__[7] - '0') * 1000 + (__DATE__[8] - '0') * 100 +
-                 (__DATE__[9] - '0') * 10 + (__DATE__[10] - '0');
-  uint8_t year = (uint8_t)(fullYear - 2000);
-
+// Writes a date and time into the RX8130.
+bool rtcWriteChip(RtcTime t) {
   uint8_t regs[7];
-  regs[0] = decToBcd(ss);
-  regs[1] = decToBcd(mm);
-  regs[2] = decToBcd(hh);  // 24-hour
-  regs[3] = rtcWeekBit(fullYear, month, day);
-  regs[4] = decToBcd(day);
-  regs[5] = decToBcd(month);
-  regs[6] = decToBcd(year);
+  regs[0] = decToBcd((uint8_t)t.second());
+  regs[1] = decToBcd((uint8_t)t.minute());
+  regs[2] = decToBcd((uint8_t)t.hour());  // 24-hour
+  regs[3] = rtcWeekBit(t.year(), (uint8_t)t.month(), (uint8_t)t.day());
+  regs[4] = decToBcd((uint8_t)t.day());
+  regs[5] = decToBcd((uint8_t)t.month());
+  regs[6] = decToBcd((uint8_t)(t.year() - 2000));
   // STOP holds the counters while the seven bytes are written, then releases.
   if (!rxWrite1(RX8130_CTRL0, RX8130_STOP)) return false;
-  if (!rxWrite(RX8130_SEC, regs, 7)) return false;
-  if (!rxWrite1(RX8130_CTRL0, 0x00)) return false;
-  if (!rxWrite1(RX8130_FLAG, 0x00)) return false;  // VLF clear after the set
-  return true;
+  bool ok = rxWrite(RX8130_SEC, regs, 7);
+  if (!rxWrite1(RX8130_CTRL0, 0x00) || !ok) return false;
+  return rxWrite1(RX8130_FLAG, 0x00);     // VLF clear after the set
+}
+
+bool rtcSetFromCompile() {
+  return rtcWriteChip(RtcTime(__DATE__, __TIME__));
 }
 
 // The Spresense already has a clock. It runs while USB is plugged in and
@@ -1679,7 +1668,35 @@ void rtcUseBoardBecauseMissing() {
   showBoardClock();
 }
 
+// The app sent the phone's time (BluetoothMonitor.h): set both clocks.
+void applyPhoneClock() {
+  if (!clockFromPhoneNew) return;
+  char s[15];
+  memcpy(s, clockFromPhone, 15);
+  const uint32_t age = millis() - clockFromPhoneAt;
+  clockFromPhoneNew = false;
+  int v[7];                                       // century, year, month, day, hour, minute, second
+  for (int i = 0; i < 7; i++) v[i] = (s[i * 2] - '0') * 10 + (s[i * 2 + 1] - '0');
+  if (v[0] != 20 || v[1] < 26 || v[2] < 1 || v[2] > 12 || v[3] < 1 || v[3] > 31 || v[4] > 23 || v[5] > 59 || v[6] > 59) {
+    Serial.println("RTC: the phone sent an impossible time, ignored");
+    return;
+  }
+  RtcTime t(2000 + v[1], v[2], v[3], v[4], v[5], v[6]);
+  t = RtcTime(t.unixtime() + (age + 500) / 1000);   // time spent waiting for this loop
+  RTC.setTime(t);
+  bool chip = rtcPresent && rtcWriteChip(t);
+  rtcGuess = false;
+  rtcAgeChecked = true;
+  rtcPrevH = 0xFF;
+  rtcStuck = 0;
+  rtcLastPoll = 0;                                // show it now
+  Serial.print("RTC: set by the phone to ");
+  printRtcStamp(t.year(), (uint8_t)t.month(), (uint8_t)t.day(), (uint8_t)t.hour(), (uint8_t)t.minute(), (uint8_t)t.second());
+  Serial.println(chip ? " (RX8130)" : " (board clock only, no RX8130)");
+}
+
 void updateRtc() {
+  applyPhoneClock();
   unsigned long now = millis();
   if (rtcLastPoll != 0 && (now - rtcLastPoll) < RTC_POLL_MS) return;
   rtcLastPoll = now;
@@ -1731,9 +1748,17 @@ void updateRtc() {
 
   uint8_t hh, mm, ss, day, month, year;
   bool ok = !vlf && rtcDecode(regs, hh, mm, ss, day, month, year);
-  if (!ok && !rtcTriedSet) {
+  // A clock that is behind this upload is certainly wrong: checked once.
+  bool behind = false;
+  if (ok && !rtcAgeChecked) {
+    rtcAgeChecked = true;
+    behind = RtcTime(2000 + year, month, day, hh, mm, ss).unixtime() + 60 < RtcTime(__DATE__, __TIME__).unixtime();
+  }
+  if (behind || (!ok && !rtcTriedSet)) {
     rtcTriedSet = true;
-    Serial.println("RTC: RX8130 found, time was not set. Setting it from this upload.");
+    rtcGuess = true;
+    Serial.println(behind ? "RTC: the RX8130 is behind. Setting it from this upload; the app corrects it."
+                          : "RTC: RX8130 found, time was not set. Setting it from this upload; the app corrects it.");
     if (!rtcSetFromCompile() || !rxRead(RX8130_SEC, regs, 7) ||
         !rtcDecode(regs, hh, mm, ss, day, month, year)) {
       Serial.println("RTC: could not set the RX8130. Showing the Spresense clock.");

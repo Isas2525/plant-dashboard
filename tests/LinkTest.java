@@ -51,6 +51,10 @@ public class LinkTest {
     reset(); sound.badKeys=true; c.connect("sound",""); Handler.run(3000); c.reconnect("sound",""); Handler.run(3000); ck("pairing broken: says so instead of looping", "error/pairing".equals(st.get("sound")), st);
     // unseen, but reachable by its fixed (random) address
     reset(); both(); Handler.run(4000); c.disconnect("sound"); Handler.run(100); c.connect("sound",""); c.disconnect("sound"); Handler.run(15000); ck("cancel while searching: nothing connects later", !m.get("sound").isConnected()&&sound.advertising(), st);
+    reset(); both(); Handler.run(4000); BluetoothGatt.clock.clear(); m.get("sound").setClock(); m.get("sensor").setClock(); Handler.run(3000);
+    ck("clock: one write to each board, no answer wanted, 16 characters", BluetoothGatt.clock.size()==2&&BluetoothGatt.clock.stream().allMatch(z->z.matches("\\S+ 1 t=20\\d{12} @\\d+")), BluetoothGatt.clock);
+    b0=sound.beats; for(int i=0;i<30;i++){ m.get("sound").setClock(); Handler.run(1000);} ck("clock writes do not disturb the heartbeat", sound.beats-b0>=13&&up(), sound.beats-b0);
+    c.disconnect("sound"); BluetoothGatt.clock.clear(); m.get("sound").setClock(); Handler.run(3000); ck("clock: nothing sent without a link", BluetoothGatt.clock.isEmpty(), null);
     System.out.println("RESULT: "+bad+" failed"); System.exit(bad>0?1:0);
   }
 }

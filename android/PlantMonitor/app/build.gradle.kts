@@ -10,8 +10,8 @@ android {
         applicationId = "com.isas.plantmonitor"
         minSdk = 24          // Android 7.0
         targetSdk = 34       // 34 keeps the classic (non edge-to-edge) layout
-        versionCode = 11
-        versionName = "2.4"
+        versionCode = 12
+        versionName = "2.5"
     }
 
     buildTypes {

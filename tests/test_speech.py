@@ -1,5 +1,5 @@
 import re
-src=open('/home/claude/apptest/test_app24.py').read().split('with sync_playwright()')[0]
+src=open('/home/claude/apptest/test_app25.py').read().split('with sync_playwright()')[0]
 exec(src)
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--allow-file-access-from-files'])

@@ -1,4 +1,4 @@
-/* Plant Monitor 2.4 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
+/* Plant Monitor 2.5 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
  * Sensor board : PLANT-SENSOR (soil, temperature, humidity, CO2)
  * Sound board  : PLANT-SOUND  (4 microphones, insect classifier)
  * Both         : service 0x3802, notify characteristic 0x4A02, one "key=value\n" line per notification.
@@ -171,6 +171,7 @@
     }
     trackSample(link, sample);
     link.latest = sample;
+    checkClock(link, sample);
     if (sample.role === 'sound' || sample.role === 'legacy') noteInsect(sample);
     if (sample.role === 'sensor' || sample.role === 'legacy') {
       const snd = soundSample();
@@ -182,6 +183,27 @@
       if (state.history.length > MAX_HISTORY) state.history.splice(0, state.history.length - MAX_HISTORY);
     }
     render();
+  }
+  // The board reports its own clock. When it is more than 3 s off, send it the phone's time.
+  const CLOCK_LIMIT_S = 3, CLOCK_RETRY_MS = 10000;
+  function clockOff(s) {          // seconds the board is ahead of this phone, null = not known
+    const m = /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(s.clk || '');
+    return m ? Math.round((new Date(2000 + +m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() - s.clkAt) / 1000) : null;
+  }
+  function checkClock(link, s) {
+    const off = clockOff(s);
+    if (off === null || state.demo) return;
+    if (Math.abs(off) <= CLOCK_LIMIT_S) { link.clockTries = 0; return; }
+    if (s.time - (link.clockSentAt || 0) < CLOCK_RETRY_MS) return;
+    link.clockSentAt = s.time; link.clockTries = (link.clockTries || 0) + 1;
+    if (native) { if (typeof native.setClock === 'function') native.setClock(link.id); return; }
+    const ch = link.characteristic;
+    if (!ch || typeof ch.writeValueWithoutResponse !== 'function') return;
+    setTimeout(() => {              // on a whole second
+      const d = new Date(), p = (n) => String(n).padStart(2, '0');
+      const text = 't=' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+      ch.writeValueWithoutResponse(new TextEncoder().encode(text)).catch(() => { /* tried again in 10 s */ });
+    }, 1005 - (Date.now() % 1000));
   }
   // Fast lines between two full readings: mic levels (about 12 per second), a new insect
   // result, soil and CO2 / temperature / humidity the moment the board has them.
@@ -637,7 +659,17 @@
   }
   function rtcTile(id, s, fresh) {
     if (s.rtc === undefined) setTile(id, 'off', t('sUnknown'));
-    else setTile(id, RTC_TEXT[s.rtc][0], t(RTC_TEXT[s.rtc][1]) + (fresh ? '' : t('sOld')));
+    else {
+      const link = links[id === 'rtc_sensor' ? 'sensor' : 'sound'], off = clockOff(s);
+      let [level, key] = RTC_TEXT[s.rtc], text = t(key);
+      if (off !== null) {
+        const at = { t: s.clk.slice(6, 8) + ':' + s.clk.slice(8, 10) };
+        if (Math.abs(off) <= CLOCK_LIMIT_S) text += ' · ' + t('sClock', at);
+        else if ((link.clockTries || 0) <= 3) { level = 'warn'; text = t('sClockSet'); }
+        else { level = 'bad'; text = t('sClockBad', at); }
+      }
+      setTile(id, level, text + (fresh ? '' : t('sOld')));
+    }
   }
 
   /* ---------- banner: the one thing to know, in plain words ---------- */
@@ -887,7 +919,7 @@
   window.addEventListener('beforeunload', (e) => { if (state.history.length && mode() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { updateClock(); renderStatus(); renderBanner(); renderLinks(); }, 1000);
 
-  $('version').textContent = 'Plant Monitor 2.4';
+  $('version').textContent = 'Plant Monitor 2.5';
   statusReady = true;
   applySettings();
   const problem = bluetoothProblem();

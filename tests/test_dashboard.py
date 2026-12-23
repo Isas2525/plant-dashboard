@@ -5,7 +5,7 @@ window.__calls = [];
 window.AndroidBle = { connect(){__calls.push('connect')}, reconnectBoard(b){__calls.push('reconnect:'+b)},
   connectBoard(b,a){__calls.push('connectBoard:'+b+':'+a)}, disconnectBoard(b){__calls.push('disconnectBoard:'+b)},
   scanBoards(){__calls.push('scanBoards')}, stopScanBoards(){__calls.push('stopScanBoards')}, savedAddress(){return ''},
-  disconnect(){__calls.push('disconnect')}, speak(x,l){__calls.push('speak:'+l+':'+x)}, stopSpeaking(){__calls.push('stopSpeaking')}, saveCsv(n,t){__calls.push('save:'+n); window.__csv=t; return 'Saved '+n} };
+  disconnect(){__calls.push('disconnect')}, speak(x,l){__calls.push('speak:'+l+':'+x)}, setClock(b){__calls.push('setClock:'+b)}, stopSpeaking(){__calls.push('stopSpeaking')}, saveCsv(n,t){__calls.push('save:'+n); window.__csv=t; return 'Saved '+n} };
 """
 def sensor(n, co2=772, soil='38.6', scd='ok'):
     return ['sample=%d'%n,'role=sensor','soil_pct=%s'%soil,'soil_V=1.979','soil_raw=405','temp_C=26.8','rh_pct=42.3','co2_ppm=%s'%co2,'scd=%s'%scd,'sd=log.csv','rtc=rx8130','up=%d'%(100+n),'audio=none']

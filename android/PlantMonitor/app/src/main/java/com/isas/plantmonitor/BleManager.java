@@ -19,6 +19,9 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -249,6 +252,7 @@ final class BleManager {
         beatDescriptor = null;
         main.removeCallbacks(rssiPoll);
         main.removeCallbacks(beat);
+        main.removeCallbacks(clockSend);
         main.removeCallbacks(connectTimeout);
         if (gatt == null) return;
         finishClose();                  // at most one old link at a time
@@ -466,6 +470,51 @@ final class BleManager {
             main.postDelayed(this, sent ? BEAT_INTERVAL_MS : 300);   // busy: try again soon
         }
     };
+
+    // ------------------------------------------------------------------ board clock
+
+    private int clockTries;
+
+    /** Sends the phone's date and time ("t=20261223105000", local time) to the board. */
+    void setClock() {
+        clockTries = 5;
+        main.removeCallbacks(clockSend);
+        scheduleClock();
+    }
+
+    /** On a whole second, so the board can use the value as it is. */
+    private void scheduleClock() {
+        main.postDelayed(clockSend, 1000 - System.currentTimeMillis() % 1000);
+    }
+
+    private final Runnable clockSend = new Runnable() {
+        @Override
+        public void run() {
+            if (!ready || gatt == null) return;
+            if (!writeClock(gatt) && --clockTries > 0) scheduleClock();     // busy: next second
+        }
+    };
+
+    /**
+     * Written without asking for an answer: older firmware wants pairing for this, and then
+     * simply ignores it, while a normal write would make Android start pairing.
+     */
+    @SuppressWarnings("deprecation")
+    private static boolean writeClock(BluetoothGatt g) {
+        BluetoothGattService svc = g.getService(SERVICE_UUID);
+        BluetoothGattCharacteristic ch = svc != null ? svc.getCharacteristic(CHAR_UUID) : null;
+        if (ch == null) return false;
+        // + 100 ms: a timer that fires a moment early still gives the new second
+        String now = new SimpleDateFormat("yyyyMMddHHmmss", Locale.US).format(new Date(System.currentTimeMillis() + 100));
+        byte[] value = ("t=" + now).getBytes(StandardCharsets.US_ASCII);
+        if (Build.VERSION.SDK_INT >= 33) {
+            return g.writeCharacteristic(ch, value, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+                    == BluetoothStatusCodes.SUCCESS;
+        }
+        ch.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        ch.setValue(value);
+        return g.writeCharacteristic(ch);
+    }
 
     private static boolean writeOn(BluetoothGatt g, BluetoothGattDescriptor d) {
         if (Build.VERSION.SDK_INT >= 33) {

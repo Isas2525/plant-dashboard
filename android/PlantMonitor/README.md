@@ -1,4 +1,4 @@
-# Plant Monitor 2.4 – offline Android app for the Spresense
+# Plant Monitor 2.5 – offline Android app for the Spresense
 
 The same dashboard as the web version (cards, history chart, mic meters, CSV export, and the
 on-board insect recognition: one name when the board is sure, or a 「…かもしれません」 list when not),
@@ -30,6 +30,12 @@ and no internet once it's installed.
 - **App errors:** in Android Studio open **Logcat** and filter for `PlantBle` or `PlantMonitor`.
 - **Page errors:** with the phone plugged in, open `chrome://inspect` in Chrome on the PC
   and click **inspect** under Plant Monitor (works in debug builds).
+
+## Version 2.5 (board clocks; needs firmware v24)
+
+- Each board reports its clock. When it is more than 3 s off, the app sends the phone's date and time
+  over Bluetooth, on its own, to both boards. No pairing. The clock tiles show the board's time.
+- Older firmware is left alone.
 
 ## Version 2.4 (read aloud; no new firmware needed)
 

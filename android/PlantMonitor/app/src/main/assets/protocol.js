@@ -65,6 +65,8 @@
           if(value==='off'||value==='wait'||/^(log|sounds)\d?\.csv$/i.test(value))this.pending.sd=value;
         }else if(key==='up'){
           if(/^\d+$/.test(value))this.pending.up=Number(value);
+        }else if(key==='clk'){           // the board's clock, YYMMDDhhmmss (firmware v24+)
+          if(/^\d{12}$/.test(value)){this.pending.clk=value;this.pending.clkAt=now;}
         }else if(key==='insect'){
           this.pending.insect=insectCodes.includes(value)?value:null;
         }else if(key==='insect_pct'){

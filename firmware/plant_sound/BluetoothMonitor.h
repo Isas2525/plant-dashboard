@@ -1,7 +1,6 @@
 #pragma once
-#include <BLE1507.h>
+#include "PlantBle.h"      // the BLE1507 library with two changes, see PlantBle.h
 
-// Uses the installed BLE1507 library with the connection-handle fix.
 // Keep the tested service/address so existing Android subscriptions still match.
 static BLE1507* telemetryBle = nullptr;
 static bool telemetryReady = false;
@@ -38,6 +37,24 @@ static uint32_t telemetryRetryAt = 0;
 #define TELEMETRY_ROWS 20
 static char telemetryLines[TELEMETRY_ROWS][21];
 static uint8_t telemetryRowCount = 0;   // lines in the current snapshot
+
+// The phone sets the clock: "t=YYYYMMDDhhmmss", local time, sent on a whole second.
+// Runs in the Bluetooth task, so it only stores the text; updateRtc() does the work.
+static char clockFromPhone[15];
+static volatile uint32_t clockFromPhoneAt = 0;
+static volatile bool clockFromPhoneNew = false;
+static void telemetryWritten(struct ble_gatt_char_s* c) {
+  if (clockFromPhoneNew || c->value.length != 16 || !c->value.data) return;
+  const char* d = (const char*)c->value.data;
+  if (d[0] != 't' || d[1] != '=') return;
+  for (int i = 0; i < 14; ++i) {
+    if (d[2 + i] < '0' || d[2 + i] > '9') return;
+    clockFromPhone[i] = d[2 + i];
+  }
+  clockFromPhone[14] = 0;
+  clockFromPhoneAt = millis();
+  clockFromPhoneNew = true;
+}
 
 static void telemetryDisconnected(uint16_t) {
   // Do not invoke BLE operations from the Bluetooth callback.
@@ -94,6 +111,7 @@ static bool beginBluetooth() {
   telemetryBle = BLE1507::getInstance();
   telemetryBle->setDisconnectCallback(telemetryDisconnected);
   telemetryBle->setNotifyPeripheralCallback(telemetryNotifyChanged);
+  telemetryBle->setWritePeripheralCallback(telemetryWritten);
   if (!telemetryBle->beginPeripheral(name, address, 0x3802, 0x4a02)) {
     telemetryRetryAt = millis() + BT_RETRY_MS;
     Serial.print("BT: init failed (attempt ");
@@ -144,11 +162,18 @@ static void telemetryStatusLines(uint8_t& n) {
   snprintf(telemetryLines[n++], 21, "up=%lu\n", (unsigned long)(millis() / 1000UL));
 }
 
+// This board's date and time (YYMMDDhhmmss). The app compares it and corrects it.
+// Sent early in the snapshot, so it is fresh when it arrives.
+static void telemetryClockLine(uint8_t& n) {
+  if (rtcClockOk) snprintf(telemetryLines[n++], 21, "clk=%02u%02u%02u%02u%02u%02u\n", rtcYear % 100, rtcMon % 100, rtcDay % 100, rtcH % 100, rtcM % 100, rtcS % 100);
+}
+
 static void snapshotBluetooth() {
   uint8_t n = 0;
   snprintf(telemetryLines[n++], 21, "sample=%lu\n", (unsigned long)++telemetrySequence);
 #if HAS_SENSORS
   strcpy(telemetryLines[n++], "role=sensor\n");
+  telemetryClockLine(n);
   snprintf(telemetryLines[n++], 21, "soil_pct=%.1f\n", (double)readings.soilPct);
   const float volts = readings.soilRaw * SOIL_ADC_FULL_SCALE_V / 1023.0f *
                       SOIL_VOLTAGE_GAIN + SOIL_VOLTAGE_OFFSET;
@@ -168,6 +193,7 @@ static void snapshotBluetooth() {
   strcpy(telemetryLines[n++], "audio=none\n");   // end of snapshot (this board has no mics)
 #else
   strcpy(telemetryLines[n++], "role=sound\n");
+  telemetryClockLine(n);
   const bool live = soundRunning && !soundFault && millis() - soundLastData < 1000;
   for (uint8_t ch = 0; ch < 4; ++ch) {
     if (live)

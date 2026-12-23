@@ -93,7 +93,7 @@ static int canvasNumber(const char* s, int x, int baseline, uint16_t color) {
 static uint16_t tbIconDrawn[3] = {1, 1, 1};
 static char tbTimeDrawn[16] = "";
 
-static uint16_t tbClockColor() { return !rtcClockOk ? COL_BAD : rtcUsingBoard ? COL_WARN : COL_OK; }
+static uint16_t tbClockColor() { return !rtcClockOk ? COL_BAD : rtcUsingBoard || rtcGuess ? COL_WARN : COL_OK; }
 static uint16_t tbSdColor() {
   if (!sdReady) return COL_BAD;
   if (HAS_SENSORS && !recordStarted) return COL_LABEL;

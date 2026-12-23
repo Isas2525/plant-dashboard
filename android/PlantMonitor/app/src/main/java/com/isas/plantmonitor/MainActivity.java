@@ -42,6 +42,7 @@ import java.util.Map;
  * Page -> app : window.AndroidBle.connect()                    both boards (picked address, else search)
  *               window.AndroidBle.connectBoard(board, address)  one board, the device the user picked
  *               window.AndroidBle.disconnectBoard(board) / disconnect() / reconnectBoard(board)
+ *               window.AndroidBle.setClock(board)               send the phone's time to that board
  *               window.AndroidBle.scanBoards() / stopScanBoards()  list nearby plant boards
  *               window.AndroidBle.saveCsv(name, text)
  *               window.AndroidBle.speak(text, "ja" | "en") / stopSpeaking()   read aloud
@@ -247,6 +248,17 @@ public class MainActivity extends Activity {
                     connector.disconnect(board);
                     if ("sensor".equals(board)) sensorConnected = false; else soundConnected = false;
                     setKeepScreenOn(sensorConnected || soundConnected);
+                }
+            });
+        }
+
+        /** The board's clock is off (clk= line): send it this phone's time. */
+        @JavascriptInterface
+        public void setClock(final String board) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    ("sensor".equals(board) ? bleSensor : bleSound).setClock();
                 }
             });
         }
