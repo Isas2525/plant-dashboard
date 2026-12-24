@@ -29,7 +29,7 @@
 #define TFT_INVERT_COLORS 0
 #endif
 #ifndef TFT_ROTATION
-#define TFT_ROTATION 1
+#define TFT_ROTATION (SCREEN_UPSIDE_DOWN ? 3 : 1)
 #endif
 
 class TFT_ILI9488 : public Adafruit_GFX {

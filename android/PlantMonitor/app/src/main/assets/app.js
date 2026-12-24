@@ -1,4 +1,4 @@
-/* Plant Monitor 2.5 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
+/* Plant Monitor 2.6 — dashboard for the two-board Spresense plant monitor (BluetoothMonitor.h)
  * Sensor board : PLANT-SENSOR (soil, temperature, humidity, CO2)
  * Sound board  : PLANT-SOUND  (4 microphones, insect classifier)
  * Both         : service 0x3802, notify characteristic 0x4A02, one "key=value\n" line per notification.
@@ -919,7 +919,7 @@
   window.addEventListener('beforeunload', (e) => { if (state.history.length && mode() === 'live') { e.preventDefault(); e.returnValue = ''; } });
   setInterval(() => { updateClock(); renderStatus(); renderBanner(); renderLinks(); }, 1000);
 
-  $('version').textContent = 'Plant Monitor 2.5';
+  $('version').textContent = 'Plant Monitor 2.6';
   statusReady = true;
   applySettings();
   const problem = bluetoothProblem();

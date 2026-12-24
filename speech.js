@@ -1,5 +1,6 @@
 /* The sentence for the "Read aloud" button, in the language of the screen.
-   Only fresh values are read; a board without new data is named instead.
+   Only fresh values are read; for a board that is off or silent it says
+   politely that no information is coming in.
    d = { demo, sensor: {on, fresh, s}, sound: {on, fresh, s} }   s = the latest reading */
 (function (root) {
   const LIMITS = {   // same limits as the coloured labels on the cards
@@ -10,9 +11,8 @@
   };
   const W = {
     ja: {
-      demo: 'これはデモの値です。', none: 'ボードが接続されていません。先にボードを接続してください。',
-      off: { sensor: 'センサーボードは接続されていません。', sound: '音ボードは接続されていません。' },
-      stale: { sensor: 'センサーボードから新しい値が届いていません。', sound: '音ボードから新しい値が届いていません。' },
+      demo: 'これはデモの値です。', none: 'センサー情報も音声情報も、入ってきておりません。マイコンの接続をご確認ください。',
+      noInfo: { sensor: 'センサー情報は入ってきておりません。', sound: '音声情報は入ってきておりません。' },
       soil: (v, i) => `土の水分は${v}パーセント、${['乾いています。水やりをしてください', 'ちょうど良いです', '湿りすぎです。水やりを控えてください'][i]}。`,
       temp: (v, i) => `気温は${v}度、${['寒いです', '快適です', '暑いです'][i]}。`,
       hum: (v, i) => `湿度は${v}パーセント、${['乾燥しています', '快適です', '高めです'][i]}。`,
@@ -24,9 +24,8 @@
       maybe: (n) => `${n}かもしれません。まだ確定できません。`, or: 'か', minus: 'マイナス',
     },
     en: {
-      demo: 'These are demo values. ', none: 'No board is connected. Please connect the boards first.',
-      off: { sensor: 'The sensor board is not connected. ', sound: 'The sound board is not connected. ' },
-      stale: { sensor: 'There is no new data from the sensor board. ', sound: 'There is no new data from the sound board. ' },
+      demo: 'These are demo values. ', none: 'No sensor or sound information is coming in. Please check that the boards are connected.',
+      noInfo: { sensor: 'No sensor information is coming in at the moment. ', sound: 'No sound information is coming in at the moment. ' },
       soil: (v, i) => `Soil moisture is ${v} percent, ${['dry. Please water the plant', 'just right', 'too wet. Please water less'][i]}. `,
       temp: (v, i) => `Temperature is ${v} degrees Celsius, ${['cold', 'comfortable', 'hot'][i]}. `,
       hum: (v, i) => `Humidity is ${v} percent, ${['dry air', 'comfortable', 'humid'][i]}. `,
@@ -63,8 +62,7 @@
     };
     if (!d.demo && !d.sensor.on && !d.sound.on) return w.none;
     let out = d.demo ? w.demo : '';
-    if (!d.sensor.on) out += w.off.sensor;
-    else if (!d.sensor.fresh) out += w.stale.sensor;
+    if (!d.sensor.on || !d.sensor.fresh) out += w.noInfo.sensor;
     else {
       const s = d.sensor.s, air = s.scd !== 'none';
       out += ok(s.soil_pct) ? w.soil(num(s.soil_pct, 1), LIMITS.soil(s.soil_pct)) : w.noSoil;
@@ -75,8 +73,7 @@
         if (ok(s.co2_ppm)) out += w.co2(num(s.co2_ppm, 0), LIMITS.co2(s.co2_ppm));
       }
     }
-    if (!d.sound.on) out += w.off.sound;
-    else if (!d.sound.fresh) out += w.stale.sound;
+    if (!d.sound.on || !d.sound.fresh) out += w.noInfo.sound;
     else out += sound(w, d.sound.s);
     return out.trim();
   }

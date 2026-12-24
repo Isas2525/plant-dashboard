@@ -12,5 +12,11 @@
 #define BOARD_ROLE ROLE_SOUND
 #endif
 
+// 1 = the display is mounted upside down (the case, v25). Turns the picture and the
+// touch by 180 degrees together. 0 = as it was before.
+#ifndef SCREEN_UPSIDE_DOWN
+#define SCREEN_UPSIDE_DOWN 1
+#endif
+
 #define HAS_SOUND   (BOARD_ROLE == ROLE_SOUND)
 #define HAS_SENSORS (BOARD_ROLE == ROLE_SENSOR)

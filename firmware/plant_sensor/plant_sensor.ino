@@ -101,8 +101,8 @@
 //   left/right reversed                        -> TOUCH_FLIP_X
 //   up/down reversed                           -> TOUCH_FLIP_Y
 #define TOUCH_SWAP_XY 0
-#define TOUCH_FLIP_X  1
-#define TOUCH_FLIP_Y  1
+#define TOUCH_FLIP_X  (!SCREEN_UPSIDE_DOWN)   // both follow the mounting, see BoardRole.h
+#define TOUCH_FLIP_Y  (!SCREEN_UPSIDE_DOWN)
 
 // Display SPI clock. The extension board's level shifters can't keep up with
 // 24 MHz; lower this (e.g. 4000000) if the picture is garbled. The ILI9488

@@ -27,7 +27,7 @@ with sync_playwright() as p:
     check('starts in Japanese', txt('h1') == '植物モニター' and txt('#btnSensor') == '接続' and txt('#btnSound') == '接続', (txt('h1'), txt('#btnSensor')))
     check('default design is glass', 'design-glass' in pg.evaluate('document.body.className'))
     check('each board has its own connect button + connect both', pg.is_visible('#btnSensor') and pg.is_visible('#btnSound') and pg.is_visible('#connect'))
-    check('banner asks to connect', 'ボードに接続' in txt('#bannerTitle'), txt('#bannerTitle'))
+    check('banner asks to connect', 'マイコンに接続' in txt('#bannerTitle'), txt('#bannerTitle'))
     # sound via "connect both" (auto), sensor via its own button + picker
     pg.click('#connect'); check('connect both calls native once', pg.evaluate('__calls') == ['connect'])
     ev({'type':'status','board':'sensor','state':'scanning'}); ev({'type':'status','board':'sound','state':'scanning'})
@@ -36,7 +36,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(100)
     check('sensor not found -> its button says 接続 again', txt('#btnSensor') == '接続' and txt('#btnSound') == '切断', (txt('#btnSensor'), txt('#btnSound')))
     pg.evaluate('__calls.length = 0'); pg.click('#btnSensor'); pg.wait_for_timeout(300)
-    check('sensor button opens the board list and scans', pg.is_visible('#picker') and 'scanBoards' in pg.evaluate('__calls') and 'センサーボード' in txt('#pickerTitle'), txt('#pickerTitle'))
+    check('sensor button opens the board list and scans', pg.is_visible('#picker') and 'scanBoards' in pg.evaluate('__calls') and 'センサー用マイコン' in txt('#pickerTitle'), txt('#pickerTitle'))
     ev({'type':'found','address':'CD:AB:14:06:84:20','name':'PLANT-SOUND','rssi':-60})
     ev({'type':'found','address':'CD:AB:14:06:84:21','rssi':-55})
     ev({'type':'found','address':'AA:BB:CC:DD:EE:FF','name':'SPR-PERIPHERAL','rssi':-70})
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     first = rows[0].inner_text() if rows else ''
     check('list: 3 boards, the 21 address suggested first', len(rows) == 3 and 'CD:AB:14:06:84:21' in first and 'おすすめ' in first, [r.inner_text().replace('\n',' ') for r in rows])
     used = [r for r in rows if 'PLANT-SOUND' in r.inner_text()][0]
-    check('the sound board (already connected) is marked and disabled', used.is_disabled() and '音ボードで接続中' in used.inner_text())
+    check('the sound board (already connected) is marked and disabled', used.is_disabled() and '音声用マイコンで接続中' in used.inner_text())
     check('hint says how many were found', '3台見つかりました' in txt('#pickerHint'), txt('#pickerHint'))
     pg.evaluate('__calls.length = 0'); rows[0].click(); pg.wait_for_timeout(100)
     check('picking connects that address to the sensor slot', 'connectBoard:sensor:CD:AB:14:06:84:21' in pg.evaluate('__calls') and not pg.is_visible('#picker'), pg.evaluate('__calls'))

@@ -16,7 +16,7 @@
   <h1 data-t="title">植物モニター</h1>
   <span class="sp"></span>
   <span class="chip" id="chipSensor"><span class="dot"></span><span data-t="chipSensor">センサー</span></span>
-  <span class="chip" id="chipSound"><span class="dot"></span><span data-t="chipSound">音</span></span>
+  <span class="chip" id="chipSound"><span class="dot"></span><span data-t="chipSound">音声</span></span>
   <span class="time" id="clock">--:--</span>
   <button class="icon-btn" id="openSettings" aria-label="設定" data-t-aria="settings">
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7 7 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7 7 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
@@ -36,12 +36,12 @@
 <section class="glass connect-bar" id="connectBar">
   <div class="board-row" data-board="sensor">
     <span class="dot" id="dotSensor"></span>
-    <div class="bl"><b data-t="sensorBoard">センサーボード</b><small id="linkSensor"></small></div>
+    <div class="bl"><b data-t="sensorBoard">センサー用マイコン</b><small id="linkSensor"></small></div>
     <button class="primary sm" id="btnSensor" data-t="btnConnect">接続</button>
   </div>
   <div class="board-row" data-board="sound">
     <span class="dot" id="dotSound"></span>
-    <div class="bl"><b data-t="soundBoard">音ボード</b><small id="linkSound"></small></div>
+    <div class="bl"><b data-t="soundBoard">音声用マイコン</b><small id="linkSound"></small></div>
     <button class="primary sm" id="btnSound" data-t="btnConnect">接続</button>
   </div>
   <div class="both"><button class="ghost" id="connect" data-t="connectBoth">両方まとめて接続</button><button class="ghost" id="disconnect" data-t="disconnectAll" hidden>すべて切断</button></div>
@@ -95,7 +95,7 @@
         <div><b id="statConnected">—</b><span data-t="statConnected">接続時間</span></div>
         <div><b id="statReadings">0</b><span data-t="statReadings">受信数</span></div>
         <div><b id="statReceived">—</b><span data-t="statReceived">受信率</span></div>
-        <div><b id="statUptime">—</b><span data-t="statUptime">稼働時間 センサー・音</span></div>
+        <div><b id="statUptime">—</b><span data-t="statUptime">稼働時間 センサー・音声</span></div>
       </div>
       <ul id="alerts" class="alerts" aria-live="polite"></ul>
     </details>

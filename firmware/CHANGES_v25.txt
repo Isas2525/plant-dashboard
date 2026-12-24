@@ -1,0 +1,5 @@
+v25 (2026-12-24) - both boards. Use it with app 2.6.
+====================================================
+SCREEN: picture and touch are turned by 180 degrees, for the case.
+  To turn a board back: BoardRole.h, SCREEN_UPSIDE_DOWN 0, upload again.
+Everything else is the same as v24 (the phone sets the clock).
