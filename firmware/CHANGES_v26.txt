@@ -1,0 +1,10 @@
+v26 (2026-12-24) - both boards. App 2.6 stays the same.
+=======================================================
+CLOCK BATTERY (RX8130 + CR2032)
+  - If the clock had stopped, the chip gets Epson's software reset at power-up. With a
+    battery already fitted, its own power-on reset can fail.
+  - The switch-over to the battery is read back and checked again every minute.
+  - The battery voltage at VBAT is checked every second or so. No voltage: the clock
+    icon turns amber, and the start screen shows it for 4 s.
+  - Serial Monitor (115200) at start: "RTC: at start flags=... control1=... -> ..."
+WIRING: VBAT (pin 8) goes to the + of the CR2032 only, never to 3.3V. - goes to GND.

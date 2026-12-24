@@ -22,9 +22,9 @@
   The clock chip is an Akizuki AE-RX8130CE-BO (Epson RX8130CE). The
   32.768 kHz crystal is inside the IC, so no separate crystal is fitted.
   It shares I2C with the SCD40: address 0x32, SDA D14, SCL D15. +V is 3.3V.
-  FOUT, RESET, and IRQ stay open. For the breadboard test, jumper VBAT
-  (header pin 8) to 3.3V. A CR2032 replaces that jumper later; the charge
-  circuit stays off. Until 0x32 answers, the corner shows the Spresense
+  FOUT, RESET, and IRQ stay open. VBAT (header
+  pin 8) goes to the + of a CR2032 and nothing else, never to 3.3V; the
+  charge circuit stays off. Until 0x32 answers, the corner shows the Spresense
   clock, and that time resets when USB is unplugged. The phone app sets both
   clocks when they are off by more than 3 s.
 
@@ -256,6 +256,8 @@ uint8_t rtcStuck = 0;
 uint8_t rtcVlfWaits = 0;
 bool rtcStallAnnounced = false;
 bool rtcStopCleared = false;
+enum RtcBattery : uint8_t { BAT_UNKNOWN, BAT_OK, BAT_LOW };
+RtcBattery rtcBattery = BAT_UNKNOWN;   // the CR2032 as the RX8130 sees it
 bool rtcGuess = false;       // time came from the upload, no phone has confirmed it yet
 bool rtcAgeChecked = false;
 unsigned long rtcLastPoll = 0;
@@ -1492,7 +1494,7 @@ void updateScd40() {
 // RTC (Epson RX8130CE on Akizuki AE-RX8130CE-BO). I2C, address 0x32.
 // ---------------------------------------------------------------------------
 // The 32.768 kHz crystal is inside the IC. Header, pin 1 marked on the board:
-//   1 +V     3.3V          8 VBAT   jumper to 3.3V now, CR2032 + later
+//   1 +V     3.3V          8 VBAT   CR2032 + (and NOT to 3.3V)
 //   2 SDA    D14           7 RESET  leave open
 //   3 SCL    D15           6 FOUT   leave open
 //   4 GND    GND           5 IRQ    leave open
@@ -1514,6 +1516,8 @@ void updateScd40() {
 #define RX8130_STOP  0x40  // control0 bit 6
 #define RX8130_TE    0x10  // extension bit 4
 #define RX8130_INIEN 0x10  // control1 bit 4; CHGEN (bit 5) stays 0
+#define RX8130_EXT1  0x31  // bit 0 VBLFE: check VBAT once a second
+#define RX8130_VBLF  0x80  // flag register bit 7: VBAT below about 2.4 V
 
 uint8_t bcdToDec(uint8_t v) { return (uint8_t)(((v >> 4) * 10) + (v & 0x0F)); }
 uint8_t decToBcd(uint8_t v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); }
@@ -1549,13 +1553,71 @@ bool rtcProbe() {
   return rxRead(RX8130_FLAG, &flag, 1);
 }
 
-// CHGEN stays 0 (no charge into a CR2032). INIEN is set so a later coin cell
-// can take over when VDD falls. The wakeup timer is stopped.
-void rtcPrepareBackup() {
-  rxWrite1(RX8130_CTRL1, RX8130_INIEN);
+// ---- backup battery ----
+// The chip only changes over to VBAT after INIEN has been 1, so that bit is read
+// back and checked again every minute. CHGEN stays 0 (never charge a CR2032).
+bool rtcStopped = false;          // the clock had stopped while the power was off
+bool rtcResetDone = false;
+bool rtcBackupOn = false;         // INIEN was read back as 1
+uint32_t rtcBatClearedAt = 0;     // VBLF was cleared then; the chip needs up to 1 s to set it again
+uint32_t rtcBackupCheckedAt = 0;
+uint8_t rtcBatLows = 0;
+
+bool rtcPrepareBackup() {
+  rtcBackupOn = false;
+  for (uint8_t i = 0; i < 3 && !rtcBackupOn; i++) {
+    uint8_t c = 0;
+    rxWrite1(RX8130_CTRL1, RX8130_INIEN);
+    rtcBackupOn = rxRead(RX8130_CTRL1, &c, 1) && (c & 0x30) == RX8130_INIEN;
+  }
   uint8_t ext = 0;
   if (rxRead(RX8130_EXT, &ext, 1) && (ext & RX8130_TE)) {
     rxWrite1(RX8130_EXT, (uint8_t)(ext & (uint8_t)~RX8130_TE));
+  }
+  rxWrite1(RX8130_EXT1, 0x01);
+  rtcBackupCheckedAt = millis();
+  if (!rtcBackupOn) Serial.println("RTC: the battery switch (INIEN) could not be set");
+  return rtcBackupOn;
+}
+
+// Epson's software reset (RX8130CE manual, 18.2). With a battery already fitted the
+// chip's own power-on reset can fail. Only used when the time is lost anyway.
+void rtcSoftReset() {
+  uint8_t dummy;
+  rxRead(RX8130_FLAG, &dummy, 1);
+  rxWrite1(RX8130_CTRL0, 0x00);
+  rxWrite1(RX8130_CTRL0, 0x80);
+  rxWrite1(0x50, 0x6C);
+  rxWrite1(0x53, 0x01);
+  rxWrite1(0x66, 0x03);
+  rxWrite1(0x6B, 0x02);
+  rxWrite1(0x6B, 0x01);
+  delay(130);
+  rxWrite1(RX8130_CTRL0, 0x00);
+}
+
+// Called with every flag reading. Two low results in a row count.
+void rtcCheckBattery(uint8_t flag) {
+  const uint32_t now = millis();
+  if (now - rtcBackupCheckedAt >= 60000UL) {
+    uint8_t c = 0;
+    rtcBackupCheckedAt = now;
+    if (rxRead(RX8130_CTRL1, &c, 1) && (c & 0x30) != RX8130_INIEN) rtcPrepareBackup();
+  }
+  if (rtcBatClearedAt && now - rtcBatClearedAt < 1200) return;
+  const bool first = rtcBatClearedAt == 0;
+  const bool low = (flag & RX8130_VBLF) != 0;
+  if (low || first) {
+    rxWrite1(RX8130_FLAG, (uint8_t)(flag & (uint8_t)~RX8130_VBLF));
+    rtcBatClearedAt = now ? now : 1;
+  }
+  if (first) return;                         // an old flag says nothing about now
+  const RtcBattery before = rtcBattery;
+  if (!low) { rtcBattery = BAT_OK; rtcBatLows = 0; }
+  else if (++rtcBatLows >= 2) { rtcBattery = BAT_LOW; rtcBatLows = 2; }
+  if (rtcBattery != before) {
+    Serial.println(rtcBattery == BAT_OK ? "RTC: battery voltage at VBAT is OK"
+                                        : "RTC: NO BATTERY VOLTAGE at VBAT (below 2.4 V). Check the cell, + and -, and the VBAT wire.");
   }
 }
 
@@ -1660,7 +1722,7 @@ void rtcUseBoardBecauseMissing() {
     Serial.println("RTC: RX8130 not found at 0x32. Showing the Spresense clock.");
     Serial.println("RTC: that time resets when USB is unplugged.");
     Serial.println("RTC: +V to 3.3V, GND to GND, SDA to D14, SCL to D15.");
-    Serial.println("RTC: leave FOUT, RESET, and IRQ open. Jumper VBAT (pin 8) to 3.3V.");
+    Serial.println("RTC: leave FOUT, RESET, and IRQ open. VBAT (pin 8) goes to the + of the CR2032.");
     rtcAnnounced = true;
   }
   rtcPresent = false;
@@ -1685,6 +1747,7 @@ void applyPhoneClock() {
   t = RtcTime(t.unixtime() + (age + 500) / 1000);   // time spent waiting for this loop
   RTC.setTime(t);
   bool chip = rtcPresent && rtcWriteChip(t);
+  if (chip) rtcPrepareBackup();
   rtcGuess = false;
   rtcAgeChecked = true;
   rtcPrevH = 0xFF;
@@ -1709,7 +1772,17 @@ void updateRtc() {
       return;
     }
     rtcPresent = true;
+    uint8_t f = 0, c1 = 0;
+    if (!rtcResetDone && rxRead(RX8130_FLAG, &f, 1) && rxRead(RX8130_CTRL1, &c1, 1)) {
+      char line[80];
+      snprintf(line, sizeof line, "RTC: at start flags=0x%02X control1=0x%02X -> %s", f, c1,
+               (f & RX8130_VLF) ? "the clock had STOPPED" : "the clock kept running");
+      Serial.println(line);
+      rtcResetDone = true;                    // once per power-up, never while running
+      if (f & RX8130_VLF) { rtcStopped = true; rtcSoftReset(); }
+    }
     rtcPrepareBackup();
+    rtcBatClearedAt = 0;
     rtcVlfWaits = 0;
     rtcStopCleared = false;
   }
@@ -1726,6 +1799,7 @@ void updateRtc() {
     return;
   }
 
+  rtcCheckBattery(flag);
   bool wasMissing = rtcUsingBoard;
   bool vlf = (flag & RX8130_VLF) != 0;
   if (vlf) {
@@ -1737,7 +1811,7 @@ void updateRtc() {
       if (rtcVlfWaits >= 3 && !rtcStallAnnounced) {
         rtcStallAnnounced = true;
         Serial.println("RTC: RX8130 answers, but its clock has not started.");
-        Serial.println("RTC: showing the Spresense clock. Jumper VBAT (pin 8) to 3.3V.");
+        Serial.println("RTC: showing the Spresense clock. VBAT (pin 8) goes to the + of the CR2032.");
       }
       showBoardClock();
       return;
@@ -1769,8 +1843,6 @@ void updateRtc() {
     Serial.print("RTC: clock set to ");
     printRtcStamp(2000 + year, month, day, hh, mm, ss);
     Serial.println(".");
-    Serial.println("RTC: crystal is inside the chip. Jumper VBAT (pin 8) to 3.3V for this test.");
-    Serial.println("RTC: a CR2032 replaces that jumper later. Remove the jumper before fitting the cell.");
     rtcAnnounced = true;
     ok = true;
     rtcPrevH = 0xFF;
@@ -1869,6 +1941,9 @@ void setup() {
   Wire.begin();
   Wire.setClock(100000);
 
+  boardClockBegin();
+  updateRtc();                               // starts the battery check; the result is shown below
+
   // Start Bluetooth first, while the 3.3 V supply is quiet. After a reset the
   // SCD40 may still be measuring from the last run (its power wasn't cut), and
   // its ~200 mA measurement pulses can make the BLE module time out. So ask it
@@ -1929,9 +2004,13 @@ void setup() {
     drawBootStatus(String("SD: ") + sdErrorShown(), 2);
   }
 
-  boardClockBegin();
   updateRtc();
-  drawBootStatus(rtcUsingBoard ? TR("RTC: board clock", "RTC: 内蔵時計") : "RTC: RX8130", 3);
+  for (uint32_t t = millis(); rtcPresent && rtcBattery == BAT_UNKNOWN && millis() - t < 4000;) { delay(50); updateRtc(); }
+  const bool batLow = rtcPresent && rtcBattery == BAT_LOW, lost = rtcPresent && rtcStopped;
+  drawBootStatus(batLow ? TR("RTC: no battery voltage (check VBAT)", "RTC: 電池の電圧がありません（VBATを確認）")
+                 : lost ? TR("RTC: stopped while power was off", "RTC: 電源オフ中に時計が止まりました")
+                 : rtcUsingBoard ? TR("RTC: board clock", "RTC: 内蔵時計") : "RTC: RX8130", 3);
+  if (batLow || lost) for (int i = 0; i < 40; i++) { delay(100); updateRtc(); }   // time to read it
 
 #if HAS_SENSORS
   readSoil();
