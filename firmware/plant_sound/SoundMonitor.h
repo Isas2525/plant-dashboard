@@ -330,6 +330,14 @@ static bool insectBeeLeads() {
   for (int k = 2; k < IM_FIRST_OTHER; ++k) if (insectAvg[k] > insectAvg[top]) top = k;
   return top == 3 && insectAvg[3] >= 0.25f;
 }
+// The mosquito / housefly test result that may be shown, 0 = none. The LCD, the phone and
+// the log all use this one rule: only when the main model hears no other sound, and never
+// while somebody is talking (muffled speech looks like wing beats to the test detector).
+static int buzzShown() {
+  if (!buzzLabel || imVoiceLeft) return 0;
+  if (insectLabel == 4) return buzzLabel;
+  return insectLabel == 0 && !insectMaybeN && insectAvg[0] < 0.5f && insectOtherShare() < 0.3f && !insectBeeLeads() ? buzzLabel : 0;
+}
 static void insectText(String& text, uint16_t& color, bool withPercent, int room = 0) {
   String head = TR("", "音: ");   // English is short so every state fits at size 3
   if (!soundRunning) {
@@ -338,9 +346,8 @@ static void insectText(String& text, uint16_t& color, bool withPercent, int room
     color = starting ? COL_WARN : COL_BAD;
   } else if (insectLabel < 0) {
     text = head + TR("Listening...", "準備中"); color = COL_WARN;
-  } else if (buzzLabel && (insectLabel==4 ||            // buzz candidate only when the main model sees no other sound
-             (insectLabel==0 && !insectMaybeN && insectAvg[0] < 0.5f && insectOtherShare() < 0.3f && !insectBeeLeads()))) {
-    text = buzzLabel==1 ? "Mosquito? (test)" : "Housefly? (test)";
+  } else if (buzzShown()) {
+    text = buzzShown()==1 ? "Mosquito? (test)" : "Housefly? (test)";
     color=COL_WARN;
   } else if (insectLabel == 0 && insectMaybeN) {        // not sure which: list the likely insects
     for (int n = insectMaybeN; n >= 1; --n) {

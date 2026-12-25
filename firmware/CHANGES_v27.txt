@@ -1,0 +1,22 @@
+v27 (2026-12-25) - SOUND board only. The sensor board can stay on v26. App 2.6 stays the same.
+=============================================================================================
+VOICES (人の声)
+  - New sound model, trained on real Japanese conversations between friends, about 60 more real
+    speakers, room echo and muffled / thin / clipped speech.
+    Friends the test model had never heard: 人の声 shown 0.1 % -> 83 % of the time
+    (91 % while somebody is clearly talking; the rest is mostly pauses).
+    Phone conversations, never used for training: 25 % -> 94 %.
+  - 人の声 stays on the screen through short pauses (about 3 s).
+MOSQUITO TEST LABEL
+  - Fixed: the phone could show 蚊（テスト中） although the board had recognised a voice.
+    LCD, phone and Bluetooth snapshot now use one rule.
+  - It stays silent for about 5 s after a voice.
+INSECTS
+  - While an insect is shown and still heard, or a hornet may be there, only a clear voice
+    can take its place.
+KNOWN LIMITS
+  - Dogs, pigs, sheep, sipping and loud breathing are sometimes called 人の声.
+  - Computer tests with recordings only; not yet tried on the real board.
+DATA CREDITS (no audio is included)
+  - 宇佐美まゆみ監修（2023）『BTSJ1000人日本語自然会話コーパス』 (education and research use)
+  - MS-SNSD, kaburi-tts demo dialogues (JVS terms: research / non-commercial)

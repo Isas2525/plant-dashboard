@@ -42,6 +42,13 @@
 #define IM_MAYBE_PMIN 0.10f                     // each listed insect needs >= 10 %
 #define IM_MAYBE_CUM 0.85f                      // stop listing once the names cover 85 % of the insect share
 #define IM_MAYBE_MAX 3
+// People pause while they talk: a voice stays shown longer than other sounds, and for
+// IM_VOICE_MEMORY results (~5 s) after the last voice the mosquito test stays silent.
+#define IM_VOICE 21
+#define IM_VOICE_HOLD 6
+#define IM_VOICE_OVER_INSECT 0.80f
+#define IM_HORNET 3
+#define IM_VOICE_MEMORY 10
 
 // Classes 1-18 are insects (7-12 = Japanese cicada species, 13-14 = beetles, 15 = トノサマバッタ,
 // 16 = ショウリョウバッタ, 17 = スズムシ, 18 = カメムシ); 19-23 are other sounds the model knows so it doesn't mistake them for insects.
@@ -102,6 +109,7 @@ static uint32_t insectMaxUs = 0, insectSumUs = 0;   // CNN time stats (reset by 
 static uint32_t insectDeferred = 0;                 // classifications postponed to keep up with audio
 static uint8_t imCnnBudget = 255;                   // CNN runs allowed until the next insectAllowCnn()
 static bool imInferDue = false;
+static uint8_t imVoiceLeft = 0;                  // results left in which a voice counts as "just heard"
 static uint8_t imHold = 0;                       // results since the shown insect was last clearly heard
 static void insectAllowCnn(uint8_t n) { imCnnBudget = n; }
 
@@ -112,7 +120,7 @@ static void insectReset(bool recalibrate = true) {
   memset(imX, 0, sizeof(imX)); imPhase = 0;
   memset(imWave, 0, sizeof(imWave)); imWavePos = 0; imWaveCount = 0; imSinceFrame = 0;
   imMelHead = 0; imMelCount = 0; imSinceInfer = 0; imProbHead = 0; imProbCount = 0; imInferDue = false; imHold = 0;
-  insectLabel = -1; insectConf = 0;
+  insectLabel = -1; insectConf = 0; imVoiceLeft = 0;
   for (int k = 0; k < IM_NCLASS; ++k) insectAvg[k] = 0;
 }
 
@@ -319,6 +327,7 @@ static void imClassify() {
   for (int k = 0; k < IM_NCLASS; ++k) p[k] /= sum;
   imProbHead = (imProbHead + 1) % IM_SMOOTH;
   if (imProbCount < IM_SMOOTH) ++imProbCount;
+  if (p[IM_VOICE] >= 0.3f) imVoiceLeft = IM_VOICE_MEMORY; else if (imVoiceLeft) --imVoiceLeft;
   int best = 0;
   for (int k = 0; k < IM_NCLASS; ++k) {
     float a = 0;
@@ -336,6 +345,10 @@ static void imClassify() {
     const uint8_t need = IM_AGREE[best] < imProbCount ? IM_AGREE[best] : imProbCount;
     if (insectAvg[best] < IM_REPORT_MIN[best] || agree < need) best = 0;   // not sure enough -> background
   }
+  // Somebody talking near an insect: the insect matters more. While an insect is shown and still partly heard,
+  // or a hornet may be there, only a clear voice may take its place.
+  if (best == IM_VOICE && insectAvg[IM_VOICE] < IM_VOICE_OVER_INSECT &&
+      (insectAvg[IM_HORNET] >= 0.2f || (insectIsInsect(insectLabel) && insectAvg[insectLabel] >= 0.1f))) best = 0;
   // Cicada group: the general "cicada" class and the 6 species share probability. If together they are sure
   // (>= IM_CIC_MIN, cicada-type on top in 2 of the last 3 results), show the likeliest species, or just "cicada".
   float cic = 0;
@@ -357,7 +370,7 @@ static void imClassify() {
   const bool shownCic = shown >= IM_CIC_FIRST && shown <= IM_CIC_LAST;
   if (best) { shown = best; imHold = 0; }                                   // strict rule: switch on / change insect
   else if (shown && (insectAvg[shown] >= IM_HOLD_MIN || (shownCic && cic >= IM_HOLD_MIN))) imHold = 0;   // still fairly sure: keep it
-  else if (shown && imHold < IM_HOLD_CHECKS) ++imHold;                      // short dip: keep it a moment
+  else if (shown && imHold < (shown == IM_VOICE ? IM_VOICE_HOLD : IM_HOLD_CHECKS)) ++imHold;                      // short dip: keep it a moment
   else shown = 0;
   insectLabel = shown;
   insectConf = insectAvg[shown];

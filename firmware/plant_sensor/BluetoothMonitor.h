@@ -218,7 +218,7 @@ static void snapshotBluetooth() {
     for (int i = 0; i < insectMaybeN; ++i) m += snprintf(mb + m, 21 - m, "%s%s", i ? "," : "", insectCodes[insectMaybe[i]]);
   else m += snprintf(mb + m, 21 - m, "-");
   snprintf(mb + m, 21 - m, "\n");
-  snprintf(telemetryLines[n++], 21, "buzz=%s\n", !live ? "off" : buzzLabel==1 ? "MQ" : buzzLabel==2 ? "HF" : "none");
+  snprintf(telemetryLines[n++], 21, "buzz=%s\n", !live ? "off" : buzzShown()==1 ? "MQ" : buzzShown()==2 ? "HF" : "none");
   // "audio" must stay last: the dashboard treats it as the end of a snapshot.
   snprintf(telemetryLines[n++], 21, "audio=%s\n",
            soundFault ? "fault" : soundRecording ? "recording" : live ? "listening" : "off");
@@ -249,7 +249,7 @@ static void telemetryInsectLine(char* out) {
   const int pct = (int)(insectConf * 100 + 0.5f);
   if (!live) strcpy(out, "i=off,0\n");
   else if (insectLabel < 0) strcpy(out, "i=wait,0\n");
-  else if (buzzLabel) snprintf(out, 21, "i=!%s,0\n", buzzLabel == 1 ? "MQ" : "HF");
+  else if (buzzShown()) snprintf(out, 21, "i=!%s,0\n", buzzShown() == 1 ? "MQ" : "HF");
   else if (insectLabel == 0 && insectMaybeN) {
     int m = snprintf(out, 21, "i=?");
     for (int i = 0; i < insectMaybeN; ++i) m += snprintf(out + m, 21 - m, "%s%s", i ? "+" : "", insectCodes[insectMaybe[i]]);
