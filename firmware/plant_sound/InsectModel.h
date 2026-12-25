@@ -783,5 +783,5 @@ static const float IM_D_B[24] = {
 };
 #define IM_SMOOTH 3
 #define IM_RULE_DEFINED
-static const float IM_REPORT_MIN[24] = {0.0f, 0.98f, 0.98f, 0.95f, 0.9f, 0.95f, 0.95f, 0.9f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.9f, 0.9f, 0.5f, 0.7f, 0.9f, 0.5f, 0.5f, 0.5f, 0.5f};   // BG KO AO HA FL KT SE AB KU TK NI HI MI KN KG TO SH SZ KM BI FR HV MA RW
-static const uint8_t IM_AGREE[24] = {0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1};
+static const float IM_REPORT_MIN[24] = {0.0f, 0.98f, 0.98f, 0.95f, 0.9f, 0.95f, 0.95f, 0.9f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.8f, 0.9f, 0.9f, 0.5f, 0.7f, 0.9f, 0.8f, 0.5f, 0.5f, 0.5f};   // BG KO AO HA FL KT SE AB KU TK NI HI MI KN KG TO SH SZ KM BI FR HV MA RW
+static const uint8_t IM_AGREE[24] = {0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 1};

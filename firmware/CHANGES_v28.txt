@@ -1,0 +1,10 @@
+v28 (2026-12-25) - SOUND board only. Same sound model as v27. App 2.6 stays the same.
+=====================================================================================
+FROG (カエル)
+  - Stays on the screen for real frogs, but needs 80 % (was 50 %) in 2 of 3 checks (was 1).
+  - Computer tests, 1162 clips: talking, insects, birds, rain and machines are never shown
+    as a frog. One clip out of 443 other sounds (a ticking clock) still is.
+  - Cost: a quiet or short croak may now show nothing. 13 of 16 frog clips recognised (was 16).
+    With a test model that had never heard them: 8 of 16 (was 12).
+  - No other sound's result changed.
+Not yet tried on the real board.

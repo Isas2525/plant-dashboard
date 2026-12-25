@@ -14,6 +14,7 @@ _C = json.load(open('items16.json')); CLS = _C['CLS']
 # to be the top class in 2 of the last 3 results; non-insect sounds (birds, talking...) are only labels.
 RULE_T = _C['T']   # per-class 'sure' cutoff (tuned on held-out data)
 RULE_M = [0] + [2] * (_C['FIRST_OTHER'] - 1) + [1] * (len(CLS) - _C['FIRST_OTHER'])
+RULE_M[CLS.index('FR')] = 2   # a frog must win 2 of 3 results: dogs, sheep and clapping can look like one croak
 
 def fold(m):
     import tensorflow as tf
