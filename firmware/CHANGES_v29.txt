@@ -1,0 +1,20 @@
+v29 (2026-12-25) - SOUND board only. App 2.6 stays the same.
+============================================================
+FROG IN A SILENT ROOM - real cause found with a recording from the board
+  - The room is 10-17 dB quieter in several ranges than any silence the model had learned.
+    It had never heard real quiet, and guessed frog.
+  - Retrained with quiet rooms, mains hum and amplifier hiss.
+  - The board's 20 s silent recording: v26 shows frog 95 %, v29 never. Highest frog score
+    0.14 (v28: 0.79), limit 0.80. 40 other simulated quiet rooms: nothing shown.
+  - A test model that never heard this recording also shows nothing on it.
+VOICES IN A QUIET ROOM
+  - Retrained at the levels the microphones really see (it was all too loud before).
+  - Talk mixed into the silent recording: normal level 68 % -> 90 %, faint 4 % -> 62 %.
+    (Test model, speakers it never heard: 80 % and 36 %.)
+INSECTS
+  - Own recordings (cricket, tree cricket, hornet, stink bug): all clips still recognised.
+  - Library clips: grasshopper 7 -> 11 of 23, cricket 16 -> 14 of 28.
+KNOWN LIMITS
+  - A loud, steady high hiss can still show as grasshopper.
+  - Dogs, pigs, sheep and loud breathing are sometimes called 人の声.
+  - Computer tests with recordings only; not yet tried on the real board.
